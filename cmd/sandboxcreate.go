@@ -33,6 +33,7 @@ type SandboxCreateInput struct {
 	Image            string   `cli:"image"`
 	ExposePorts      []int    `cli:"expose-ports"`
 	Wait             bool     `cli:"wait"`
+	SharedFilesystem string   `cli:"shared-filesystem"`
 }
 
 func (i *SandboxCreateInput) Validate(_ bool) error {
@@ -60,7 +61,23 @@ func (i *SandboxCreateInput) Validate(_ bool) error {
 	if _, err := resolveSandboxEnv(nil, i.EnvVars); err != nil {
 		return err
 	}
+	if _, err := i.sharedFilesystems(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// sharedFilesystems turns --shared-filesystem into the request's mount list.
+// The API accepts one shared filesystem per sandbox, so the flag is single.
+func (i *SandboxCreateInput) sharedFilesystems() ([]sandboxclient.SandboxSharedFilesystem, error) {
+	if i.SharedFilesystem == "" {
+		return nil, nil
+	}
+	fs, err := types.ParseSharedFilesystem(i.SharedFilesystem)
+	if err != nil {
+		return nil, err
+	}
+	return []sandboxclient.SandboxSharedFilesystem{fs}, nil
 }
 
 // resolvedNetworkPolicy implies allow-list when --allow-egress-* rules are
@@ -181,6 +198,7 @@ Examples:
   render sandboxes create --image sbb-cph1rs3idesc73a2b2mg
   render sandboxes create --from gold --wait
   render sandboxes create --expose-ports 8080,6080
+  render sandboxes create --shared-filesystem data:/data
 `,
 	}
 
@@ -214,6 +232,8 @@ Examples:
 	cmd.Flags().IntSlice("expose-ports", nil, "Expose these ports at public URLs when the sandbox starts, e.g. 8080,6080. Up to 10 ports. Change them later with \"render sandboxes ports\"")
 	setFlagPlaceholder(cmd.Flags(), "expose-ports", "PORTS")
 	cmd.Flags().Bool("wait", false, fmt.Sprintf("Wait until the sandbox is running, up to %d seconds, instead of returning while it's still creating", int(sandbox.WaitTimeout.Seconds())))
+	cmd.Flags().String("shared-filesystem", "", "Mount a shared filesystem as NAME:MOUNT_PATH, e.g. data:/data. The first sandbox to use a name creates the filesystem; later sandboxes in the workspace share it. Shared filesystems are currently in alpha and the API is subject to change.")
+	setFlagPlaceholder(cmd.Flags(), "shared-filesystem", "NAME:MOUNT_PATH")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		command.DefaultFormatNonInteractive(cmd)
@@ -242,6 +262,10 @@ Examples:
 		if err != nil {
 			return err
 		}
+		sharedFilesystems, err := input.sharedFilesystems()
+		if err != nil {
+			return err
+		}
 		snapshotID, snapshotName, err := resolveSandboxSource(input.From, cmd.Flags().Changed("from"), input.SnapshotID)
 		if err != nil {
 			return err
@@ -264,20 +288,21 @@ Examples:
 		var waitErr error
 		_, err = command.NonInteractive(cmd, func() (*sandbox.Created, error) {
 			sb, err := deps.SandboxService().Create(cmd.Context(), sandbox.CreateInput{
-				Name:           name,
-				SandboxGroupID: input.SandboxGroupID,
-				Plan:           input.Plan,
-				Region:         input.Region,
-				Timeout:        timeout,
-				IdleTimeout:    idleTimeout,
-				NetworkPolicy:  input.resolvedNetworkPolicy(),
-				EgressRules:    input.egressRules(),
-				Env:            env,
-				SnapshotID:     snapshotID,
-				SnapshotName:   snapshotName,
-				ImageID:        imageID,
-				ImageName:      imageName,
-				ExposePorts:    input.ExposePorts,
+				Name:              name,
+				SandboxGroupID:    input.SandboxGroupID,
+				Plan:              input.Plan,
+				Region:            input.Region,
+				Timeout:           timeout,
+				IdleTimeout:       idleTimeout,
+				NetworkPolicy:     input.resolvedNetworkPolicy(),
+				EgressRules:       input.egressRules(),
+				Env:               env,
+				SnapshotID:        snapshotID,
+				SnapshotName:      snapshotName,
+				ImageID:           imageID,
+				ImageName:         imageName,
+				ExposePorts:       input.ExposePorts,
+				SharedFilesystems: sharedFilesystems,
 			}, onEvent)
 			if err != nil || !input.Wait {
 				return sb, err

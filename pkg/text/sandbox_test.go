@@ -175,3 +175,32 @@ func tableCell(t *testing.T, out, column string) string {
 	}
 	return strings.TrimSpace(row[start:end])
 }
+
+func TestSandboxDetail_SharedFilesystems(t *testing.T) {
+	tests := []struct {
+		name     string
+		mounts   *[]sandboxesclient.SandboxSharedFilesystem
+		wantLine string
+	}{
+		{name: "no shared filesystems omits the line"},
+		{
+			name:     "a mount shows its name and path",
+			mounts:   pointers.From([]sandboxesclient.SandboxSharedFilesystem{{Name: "data", MountPath: "/data"}}),
+			wantLine: "Shared FS: data at /data",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := text.SandboxDetail(&sandboxesclient.Sandbox{
+				Id:                "sbx-1",
+				NetworkPolicy:     sandboxesclient.SandboxNetworkPolicy{Type: sandboxesclient.AllowAll},
+				SharedFilesystems: tt.mounts,
+			})
+			if tt.wantLine == "" {
+				assert.NotContains(t, out, "Shared FS:")
+				return
+			}
+			assert.Contains(t, out, tt.wantLine)
+		})
+	}
+}

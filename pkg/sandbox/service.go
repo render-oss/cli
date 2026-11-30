@@ -42,6 +42,8 @@ type CreateInput struct {
 	ImageID     string
 	ImageName   *string
 	ExposePorts []int
+	// SharedFilesystems are mounted in the sandbox by name.
+	SharedFilesystems []sandboxclient.SandboxSharedFilesystem
 }
 
 // allSandboxStatuses is every sandbox status. --all sends the full set so the
@@ -166,6 +168,9 @@ func (s *Service) Create(ctx context.Context, input CreateInput, onEvent func(*s
 			ports[i] = sandboxclient.SandboxPort{Protocol: sandboxclient.Tcp, Port: port}
 		}
 		body.ExposedPorts = &ports
+	}
+	if len(input.SharedFilesystems) > 0 {
+		body.SharedFilesystems = &input.SharedFilesystems
 	}
 
 	return s.repo.CreateSandbox(ctx, body, onEvent)

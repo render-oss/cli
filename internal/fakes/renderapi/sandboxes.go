@@ -324,6 +324,7 @@ func registerSandboxRoutes(mux *http.ServeMux, s *Server, record func(*http.Requ
 			}
 			sb.NetworkPolicy.Rules = body.NetworkPolicy.Rules
 		}
+		sb.SharedFilesystems = body.SharedFilesystems
 		created := NewSandbox(sb)
 		if body.IdleTimeoutSeconds != nil {
 			created.IdleTimeoutSeconds = *body.IdleTimeoutSeconds

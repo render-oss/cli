@@ -95,6 +95,16 @@ func SandboxDetail(sandbox *sandboxclient.Sandbox) string {
 		}
 	}
 
+	if sandbox.SharedFilesystems != nil {
+		for i, fs := range *sandbox.SharedFilesystems {
+			label := "Shared FS:"
+			if i > 0 {
+				label = "          "
+			}
+			lines = append(lines, fmt.Sprintf("%s %s at %s", label, fs.Name, fs.MountPath))
+		}
+	}
+
 	if sandbox.TimeoutSeconds == 0 {
 		lines = append(lines, "Timeout: disabled")
 	} else {

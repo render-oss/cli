@@ -272,3 +272,37 @@ func TestServiceCreate_ImageSourceBody(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceCreate_SharedFilesystemsBody(t *testing.T) {
+	tests := []struct {
+		name  string
+		input CreateInput
+		want  any
+	}{
+		{name: "unset omits shared filesystems", input: CreateInput{}},
+		{
+			name:  "one mount",
+			input: CreateInput{SharedFilesystems: []sandboxclient.SandboxSharedFilesystem{{Name: "data", MountPath: "/data"}}},
+			want:  []any{map[string]any{"name": "data", "mountPath": "/data"}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotBody map[string]any
+			svc := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(sandboxclient.Sandbox{Id: "sbx-1", Status: sandboxclient.SandboxStatusCreating})
+			})
+
+			_, err := svc.Create(context.Background(), tc.input, nil)
+			require.NoError(t, err)
+
+			got, present := gotBody["sharedFilesystems"]
+			assert.Equal(t, tc.want != nil, present)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}

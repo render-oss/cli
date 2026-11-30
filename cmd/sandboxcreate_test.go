@@ -588,6 +588,41 @@ func TestSandboxCreate_NetworkPolicyRequest(t *testing.T) {
 	}
 }
 
+func TestSandboxCreate_SharedFilesystemRequest(t *testing.T) {
+	server := newSandboxCreateServer(t)
+
+	out, err := executeSandboxCommand(t, server, "sandboxes", "create", "--output", "json", "--shared-filesystem", "data:/data")
+	require.NoError(t, err)
+
+	want := []any{map[string]any{"name": "data", "mountPath": "/data"}}
+	req, ok := server.LastRequest("POST", "/sandboxes")
+	require.True(t, ok, "expected a create request")
+	body := testrequire.ParseJSONMap(t, string(req.Body))
+	assert.Equal(t, want, body["sharedFilesystems"])
+
+	created := testrequire.ParseJSONMap(t, out.Stdout)
+	assert.Equal(t, want, created["sharedFilesystems"])
+}
+
+func TestSandboxCreate_SharedFilesystemOmittedByDefault(t *testing.T) {
+	server := newSandboxCreateServer(t)
+
+	_, err := executeSandboxCommand(t, server, "sandboxes", "create", "--output", "json")
+	require.NoError(t, err)
+
+	req, ok := server.LastRequest("POST", "/sandboxes")
+	require.True(t, ok, "expected a create request")
+	assert.NotContains(t, testrequire.ParseJSONMap(t, string(req.Body)), "sharedFilesystems")
+}
+
+func TestSandboxCreate_InvalidSharedFilesystemSendsNothing(t *testing.T) {
+	server := newSandboxCreateServer(t)
+
+	_, err := executeSandboxCommand(t, server, "sandboxes", "create", "--shared-filesystem", "data")
+	require.ErrorContains(t, err, "use NAME:MOUNT_PATH")
+	assert.False(t, server.HasRequest("POST", "/sandboxes"))
+}
+
 func TestSandboxCreate_AllowEgressHTTPSRejectedWithOtherPolicy(t *testing.T) {
 	server := newSandboxCreateServer(t)
 
