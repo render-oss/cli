@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sandboxesclient "github.com/render-oss/cli/pkg/client/sandboxes"
+	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 	"github.com/render-oss/cli/pkg/pointers"
 	"github.com/render-oss/cli/pkg/text"
 )
@@ -202,5 +203,18 @@ func TestSandboxDetail_SharedFilesystems(t *testing.T) {
 			}
 			assert.Contains(t, out, tt.wantLine)
 		})
+	}
+}
+
+func TestSharedFilesystemTable(t *testing.T) {
+	out := text.SharedFilesystemTable([]*sharedfilesystemsclient.SharedFilesystem{{
+		Id:        "sfs-cph1rs3idesc73a2b2mg",
+		Name:      "data",
+		Region:    "oregon",
+		CreatedAt: time.Now(),
+	}})
+
+	for _, want := range []string{"ID", "NAME", "REGION", "sfs-cph1rs3idesc73a2b2mg", "data", "oregon"} {
+		assert.Contains(t, out, want)
 	}
 }

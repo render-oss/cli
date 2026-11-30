@@ -230,6 +230,10 @@ func setupBlueprintCommands(earlyAccess *cobra.Command, deps *dependencies.Depen
 	earlyAccess.AddCommand(newEarlyAccessBlueprintsCmd(newBlueprintCreateCmd(deps), newBlueprintUpdateCmd(deps), newBlueprintApproveCmd(deps), newBlueprintPlanCmd(deps)))
 }
 
+func setupSharedFilesystemsCommands(parent *cobra.Command, deps *dependencies.Dependencies) {
+	parent.AddCommand(newSharedFilesystemsCmd(newSharedFilesystemsListCmd(deps)))
+}
+
 func setupServiceCommands(deps *dependencies.Dependencies) {
 	servicesCmd.AddCommand(newServiceDeleteCmd(deps), newServiceUpdateCmd(deps))
 }
@@ -267,6 +271,7 @@ func setupCommands() (*dependencies.Dependencies, error) {
 	setupSandboxCommands(rootCmd, deps)
 	setupSandboxGroupsCommands(rootCmd, deps)
 	setupBlueprintCommands(EarlyAccessCmd, deps)
+	setupSharedFilesystemsCommands(rootCmd, deps)
 	setupRootCmdPersistentRun(rootCmd, deps)
 
 	return deps, nil

@@ -25,6 +25,7 @@ import (
 	"github.com/render-oss/cli/pkg/sandboximage"
 	"github.com/render-oss/cli/pkg/sandboxsnapshot"
 	"github.com/render-oss/cli/pkg/service"
+	"github.com/render-oss/cli/pkg/sharedfilesystem"
 	"github.com/render-oss/cli/pkg/tasks"
 	"github.com/render-oss/cli/pkg/tui"
 	"github.com/render-oss/cli/pkg/tui/views"
@@ -84,6 +85,7 @@ type cachedDependencies struct {
 	logLoader                cache[*views.LogLoader]
 	resourceLoader           cache[*views.ResourceLoader]
 	apiConfig                cache[*config.APIConfig]
+	sharedFSService          cache[*sharedfilesystem.Service]
 }
 
 type Dependencies struct {
@@ -276,6 +278,12 @@ func (d *Dependencies) SandboxCredentialService() *sandboxcredential.Service {
 func (d *Dependencies) SandboxGroupService() *sandboxgroup.Service {
 	return d.cache.sandboxGroupService.Get(func() *sandboxgroup.Service {
 		return sandboxgroup.NewService(d.SandboxGroupRepo(), d.Resolver())
+	})
+}
+
+func (d *Dependencies) SharedFilesystemService() *sharedfilesystem.Service {
+	return d.cache.sharedFSService.Get(func() *sharedfilesystem.Service {
+		return sharedfilesystem.NewService(sharedfilesystem.NewRepo(d.client))
 	})
 }
 

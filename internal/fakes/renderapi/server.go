@@ -18,6 +18,7 @@ import (
 	"github.com/render-oss/cli/pkg/client"
 	"github.com/render-oss/cli/pkg/client/oauth"
 	pgclient "github.com/render-oss/cli/pkg/client/postgres"
+	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 	"github.com/render-oss/cli/pkg/pointers"
 )
@@ -318,6 +319,9 @@ type Server struct {
 	FlowRuns           *FlowRunResource
 	Workflows          *Resource[*wfclient.Workflow]
 	userErrorQueue     []int
+
+	// SharedFilesystems has no error injection; add it when a test needs it.
+	SharedFilesystems *Resource[*sharedfilesystemsclient.SharedFilesystem]
 }
 
 // ownerByID returns the Owner with the given ID from the seeded owners. The
@@ -440,6 +444,7 @@ func NewServer(t *testing.T) *Server {
 		FlowRuns:           &FlowRunResource{},
 		Workflows:          &Resource[*wfclient.Workflow]{},
 	}
+	s.SharedFilesystems = &Resource[*sharedfilesystemsclient.SharedFilesystem]{}
 
 	mux := http.NewServeMux()
 
@@ -1126,6 +1131,7 @@ func NewServer(t *testing.T) *Server {
 	registerSandboxSnapshotRoutes(mux, s, record)
 	registerSandboxCredentialRoutes(mux, s, record)
 	registerSandboxBuildRoutes(mux, s, record)
+	registerSharedFilesystemRoutes(mux, s, record)
 	registerCliTelemetryRoutes(mux, s, record)
 	registerOAuthRoutes(mux, s, record)
 	registerLogRoutes(mux, s, record)
