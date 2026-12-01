@@ -182,7 +182,7 @@ func TestSandboxCreate_ExposePorts(t *testing.T) {
 			req, ok := server.LastRequest("POST", "/sandboxes")
 			require.True(t, ok)
 			var body struct {
-				ExposedPorts []map[string]any `json:"exposed_ports"`
+				ExposedPorts []map[string]any `json:"exposedPorts"`
 			}
 			require.NoError(t, json.Unmarshal(req.Body, &body))
 			assert.Equal(t, []map[string]any{
@@ -193,7 +193,7 @@ func TestSandboxCreate_ExposePorts(t *testing.T) {
 			var got struct {
 				Id           string                         `json:"id"`
 				Status       sandboxes.SandboxStatus        `json:"status"`
-				ExposedPorts []sandboxes.SandboxExposedPort `json:"exposed_ports"`
+				ExposedPorts []sandboxes.SandboxExposedPort `json:"exposedPorts"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got), result.Stdout)
 			assert.NotEmpty(t, got.Id)
@@ -224,8 +224,8 @@ func TestSandboxCreate_WithoutExposePortsOmitsField(t *testing.T) {
 
 	req, ok := server.LastRequest("POST", "/sandboxes")
 	require.True(t, ok)
-	assert.NotContains(t, string(req.Body), "exposed_ports")
-	assert.NotContains(t, result.Stdout, "exposed_ports")
+	assert.NotContains(t, string(req.Body), "exposedPorts")
+	assert.NotContains(t, result.Stdout, "exposedPorts")
 	assert.NotContains(t, result.Stdout, "Ports:")
 }
 

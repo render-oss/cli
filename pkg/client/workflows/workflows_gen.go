@@ -326,6 +326,12 @@ type CreateVersion struct {
 	WorkflowId string  `json:"workflowId"`
 }
 
+// DeliverFlowRunSignal defines model for DeliverFlowRunSignal.
+type DeliverFlowRunSignal struct {
+	// Payload The JSON value the flow receives with the signal, up to 250 KB once whitespace is removed. Omit it, or send null, to deliver a signal with no value.
+	Payload *json.RawMessage `json:"payload,omitempty"`
+}
+
 // Flow defines model for Flow.
 type Flow struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -424,6 +430,20 @@ type FlowRunErrorDetailsKind string
 
 // FlowRunResult defines model for FlowRunResult.
 type FlowRunResult = []interface{}
+
+// FlowRunSignal defines model for FlowRunSignal.
+type FlowRunSignal struct {
+	// ChannelName Example: approval
+	ChannelName string `json:"channelName"`
+
+	// FlowRunId Example: frn-d0hp8fs9c44c73a6f1qg
+	FlowRunId string `json:"flowRunId"`
+
+	// Id The ID of the delivered signal.
+	//
+	// Example: 019a7c1e-6f2b-7c3d-9a41-2f6c8e0b5d17
+	Id string `json:"id"`
+}
 
 // FlowRunStatus The status of a flow run.
 type FlowRunStatus string
@@ -770,6 +790,9 @@ type FlowIDParam = string
 
 // FlowRunIDParam defines model for FlowRunIDParam.
 type FlowRunIDParam = string
+
+// FlowRunSignalChannelParam defines model for FlowRunSignalChannelParam.
+type FlowRunSignalChannelParam = string
 
 // FlowRunStatusFilterParam defines model for FlowRunStatusFilterParam.
 type FlowRunStatusFilterParam = []FlowRunStatus

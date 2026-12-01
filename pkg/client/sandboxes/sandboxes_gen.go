@@ -666,7 +666,7 @@ type SandboxDetailResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 
 	// ExposedPorts The exposed ports and their URLs, present when the workspace can use sandbox ingress.
-	ExposedPorts *SandboxExposedPorts `json:"exposed_ports,omitempty"`
+	ExposedPorts *SandboxExposedPorts `json:"exposedPorts,omitempty"`
 
 	// Id The ID of the sandbox.
 	//
@@ -865,7 +865,7 @@ type SandboxPOST struct {
 	Env *map[string]string `json:"env,omitempty"`
 
 	// ExposedPorts Ports to expose through public ingress when the sandbox starts. Defaults to none, including when creating a sandbox from a snapshot. Use the sandbox's ports endpoints to change them later.
-	ExposedPorts *SandboxPorts `json:"exposed_ports,omitempty"`
+	ExposedPorts *SandboxPorts `json:"exposedPorts,omitempty"`
 
 	// IdleTimeoutSeconds The number of seconds of inactivity before Render suspends the sandbox. Use 0 to disable automatic idle suspension. Positive values must be between 300 and 86400. Defaults to 900, or to the source sandbox's idle timeout when creating a sandbox from a snapshot.
 	IdleTimeoutSeconds *int `json:"idleTimeoutSeconds,omitempty"`

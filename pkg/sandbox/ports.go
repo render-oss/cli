@@ -12,7 +12,7 @@ import (
 // Created is a new sandbox and the public URLs of the ports it exposes.
 type Created struct {
 	*sandboxclient.Sandbox
-	ExposedPorts sandboxclient.SandboxExposedPorts `json:"exposed_ports,omitempty"`
+	ExposedPorts sandboxclient.SandboxExposedPorts `json:"exposedPorts,omitempty"`
 }
 
 // HiddenPort is a port that is no longer exposed.

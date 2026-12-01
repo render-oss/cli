@@ -16,7 +16,7 @@ const (
 
 type sandboxDetail struct {
 	*sandboxesclient.Sandbox
-	ExposedPorts sandboxesclient.SandboxExposedPorts `json:"exposed_ports,omitempty"`
+	ExposedPorts sandboxesclient.SandboxExposedPorts `json:"exposedPorts,omitempty"`
 }
 
 func exposedPort(sandboxID string, port int) sandboxesclient.SandboxExposedPort {

@@ -1023,6 +1023,24 @@ type ClientInterface interface {
 	// Corresponds with GET /flow-runs/{flowRunId} (the `GetFlowRun` operationId).
 	GetFlowRun(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeliverFlowRunSignalWithBody Deliver flow run signal
+	//
+	// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+	DeliverFlowRunSignalWithBody(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeliverFlowRunSignal Deliver flow run signal
+	//
+	// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+	DeliverFlowRunSignal(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, body DeliverFlowRunSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListFlowRunSteps List flow run steps
 	//
 	// List the steps a flow run has recorded, in the order the flow started them. A page can hold fewer than `limit` steps and still have more after it, so page until `hasMore` is false.
@@ -5228,6 +5246,44 @@ func (c *Client) CancelFlowRun(ctx context.Context, flowRunId externalRef21.Flow
 // Corresponds with GET /flow-runs/{flowRunId} (the `GetFlowRun` operationId).
 func (c *Client) GetFlowRun(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetFlowRunRequest(c.Server, flowRunId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeliverFlowRunSignalWithBody Deliver flow run signal
+//
+// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+func (c *Client) DeliverFlowRunSignalWithBody(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeliverFlowRunSignalRequestWithBody(c.Server, flowRunId, channelName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeliverFlowRunSignal Deliver flow run signal
+//
+// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+func (c *Client) DeliverFlowRunSignal(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, body DeliverFlowRunSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeliverFlowRunSignalRequest(c.Server, flowRunId, channelName, body)
 	if err != nil {
 		return nil, err
 	}
@@ -13960,6 +14016,60 @@ func NewGetFlowRunRequest(server string, flowRunId externalRef21.FlowRunIDParam)
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewDeliverFlowRunSignalRequest calls the generic DeliverFlowRunSignal builder with application/json body
+func NewDeliverFlowRunSignalRequest(server string, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, body DeliverFlowRunSignalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeliverFlowRunSignalRequestWithBody(server, flowRunId, channelName, "application/json", bodyReader)
+}
+
+// NewDeliverFlowRunSignalRequestWithBody constructs an http.Request for the DeliverFlowRunSignal method, with any body, and a specified content type
+func NewDeliverFlowRunSignalRequestWithBody(server string, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "flowRunId", flowRunId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "channelName", channelName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/flow-runs/%s/signals/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -29726,6 +29836,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /flow-runs/{flowRunId} (the `GetFlowRun` operationId).
 	GetFlowRunWithResponse(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, reqEditors ...RequestEditorFn) (*GetFlowRunResponse, error)
 
+	// DeliverFlowRunSignalWithBodyWithResponse Deliver flow run signal
+	//
+	// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+	DeliverFlowRunSignalWithBodyWithResponse(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeliverFlowRunSignalResponse, error)
+
+	// DeliverFlowRunSignalWithResponse Deliver flow run signal
+	//
+	// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+	DeliverFlowRunSignalWithResponse(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, body DeliverFlowRunSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*DeliverFlowRunSignalResponse, error)
+
 	// ListFlowRunStepsWithResponse List flow run steps
 	//
 	// List the steps a flow run has recorded, in the order the flow started them. A page can hold fewer than `limit` steps and still have more after it, so page until `hasMore` is false.
@@ -39261,6 +39389,113 @@ func (r GetFlowRunResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetFlowRunResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// DeliverFlowRunSignalResponse429Headers the declared response headers of an HTTP 429 response for DeliverFlowRunSignal
+type DeliverFlowRunSignalResponse429Headers struct {
+	RateLimitLimit     *int
+	RateLimitRemaining *int
+	RateLimitReset     *int
+	RetryAfter         *int
+}
+
+type DeliverFlowRunSignalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *externalRef21.FlowRunSignal
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *N401Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *N403Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *N404NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *N409Conflict
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *N429RateLimit
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *N503ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *DeliverFlowRunSignalResponse429Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON201() *externalRef21.FlowRunSignal {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON401() *N401Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON403() *N403Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON404() *N404NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON409() *N409Conflict {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON429() *N429RateLimit {
+	return r.JSON429
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r DeliverFlowRunSignalResponse) GetJSON503() *N503ServiceUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r DeliverFlowRunSignalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeliverFlowRunSignalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeliverFlowRunSignalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeliverFlowRunSignalResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -62181,6 +62416,36 @@ func (c *ClientWithResponses) GetFlowRunWithResponse(ctx context.Context, flowRu
 	return ParseGetFlowRunResponse(rsp)
 }
 
+// DeliverFlowRunSignalWithBodyWithResponse Deliver flow run signal
+//
+// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+func (c *ClientWithResponses) DeliverFlowRunSignalWithBodyWithResponse(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeliverFlowRunSignalResponse, error) {
+	rsp, err := c.DeliverFlowRunSignalWithBody(ctx, flowRunId, channelName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeliverFlowRunSignalResponse(rsp)
+}
+
+// DeliverFlowRunSignalWithResponse Deliver flow run signal
+//
+// Deliver a signal to an active flow run on the provided channel. The flow receives the signal's payload when it waits on that channel. Returns 404 if the flow run doesn't exist, and 409 if it has already finished.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /flow-runs/{flowRunId}/signals/{channelName} (the `DeliverFlowRunSignal` operationId).
+func (c *ClientWithResponses) DeliverFlowRunSignalWithResponse(ctx context.Context, flowRunId externalRef21.FlowRunIDParam, channelName externalRef21.FlowRunSignalChannelParam, body DeliverFlowRunSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*DeliverFlowRunSignalResponse, error) {
+	rsp, err := c.DeliverFlowRunSignal(ctx, flowRunId, channelName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeliverFlowRunSignalResponse(rsp)
+}
+
 // ListFlowRunStepsWithResponse List flow run steps
 //
 // List the steps a flow run has recorded, in the order the flow started them. A page can hold fewer than `limit` steps and still have more after it, so page until `hasMore` is false.
@@ -74004,6 +74269,122 @@ func ParseGetFlowRunResponse(rsp *http.Response) (*GetFlowRunResponse, error) {
 	switch {
 	case rsp.StatusCode == 429:
 		var headers GetFlowRunResponse429Headers
+		if values := rsp.Header.Values("RateLimit-Limit"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "RateLimit-Limit", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RateLimitLimit = &value
+		}
+		if values := rsp.Header.Values("RateLimit-Remaining"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "RateLimit-Remaining", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RateLimitRemaining = &value
+		}
+		if values := rsp.Header.Values("RateLimit-Reset"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "RateLimit-Reset", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RateLimitReset = &value
+		}
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeliverFlowRunSignalResponse parses an HTTP response from a DeliverFlowRunSignalWithResponse call
+func ParseDeliverFlowRunSignalResponse(rsp *http.Response) (*DeliverFlowRunSignalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeliverFlowRunSignalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest externalRef21.FlowRunSignal
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest N401Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest N403Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest N404NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest N409Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest N429RateLimit
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest N503ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers DeliverFlowRunSignalResponse429Headers
 		if values := rsp.Header.Values("RateLimit-Limit"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "RateLimit-Limit", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
