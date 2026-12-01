@@ -3857,6 +3857,9 @@ type N400SandboxGroupBadRequest = Error
 // N400SandboxSnapshotBadRequest defines model for 400SandboxSnapshotBadRequest.
 type N400SandboxSnapshotBadRequest = Error
 
+// N400TaskRunMetricsBadRequest defines model for 400TaskRunMetricsBadRequest.
+type N400TaskRunMetricsBadRequest = Error
+
 // N401Unauthorized defines model for 401Unauthorized.
 type N401Unauthorized = Error
 

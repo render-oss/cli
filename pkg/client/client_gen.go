@@ -44009,7 +44009,7 @@ type GetTaskRunsCompletedResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *externalRef14.Metrics200Response
 	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *N400BadRequest
+	JSON400 *N400TaskRunMetricsBadRequest
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *N500InternalServerError
 }
@@ -44020,7 +44020,7 @@ func (r GetTaskRunsCompletedResponse) GetJSON200() *externalRef14.Metrics200Resp
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetTaskRunsCompletedResponse) GetJSON400() *N400BadRequest {
+func (r GetTaskRunsCompletedResponse) GetJSON400() *N400TaskRunMetricsBadRequest {
 	return r.JSON400
 }
 
@@ -44064,7 +44064,7 @@ type GetTaskRunsQueuedResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *externalRef14.Metrics200Response
 	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *N400BadRequest
+	JSON400 *N400TaskRunMetricsBadRequest
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *N500InternalServerError
 }
@@ -44075,7 +44075,7 @@ func (r GetTaskRunsQueuedResponse) GetJSON200() *externalRef14.Metrics200Respons
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetTaskRunsQueuedResponse) GetJSON400() *N400BadRequest {
+func (r GetTaskRunsQueuedResponse) GetJSON400() *N400TaskRunMetricsBadRequest {
 	return r.JSON400
 }
 
@@ -78931,7 +78931,7 @@ func ParseGetTaskRunsCompletedResponse(rsp *http.Response) (*GetTaskRunsComplete
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest N400BadRequest
+		var dest N400TaskRunMetricsBadRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -78971,7 +78971,7 @@ func ParseGetTaskRunsQueuedResponse(rsp *http.Response) (*GetTaskRunsQueuedRespo
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest N400BadRequest
+		var dest N400TaskRunMetricsBadRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
