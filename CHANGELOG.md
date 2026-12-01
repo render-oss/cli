@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.40.0] - 2026-11-30
+
+### Added
+
+- `render sandboxes ports expose <sandboxId> <port>` to make a sandbox port reachable at a public URL. A sandbox can expose up to 10 ports
+- `render sandboxes ports hide <sandboxId> <port>` to remove a port's public URL and close its open connections
+- `render sandboxes ports list <sandboxId>` to list a sandbox's exposed ports and their URLs
+- `--expose-ports` on `render sandboxes create` to expose ports when the sandbox starts. The output lists each port's URL
+- `--shared-filesystem` on `render sandboxes create` to mount a shared filesystem in the new sandbox (alpha)
+- `render shared-filesystems list` (alias `render sfs list`) to list the active workspace's shared filesystems (alpha)
+
 ## [2.39.0] - 2026-11-24
 
 ### Added
