@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // FlowRun is a flow run as the API returns it. Body holds the raw JSON so
@@ -43,7 +44,8 @@ type FlowRunStepAttempt struct {
 // list endpoint. Tests inspect ListCalls to assert on filter wiring.
 type FlowResource struct {
 	Resource[*Flow]
-	ListCalls []FlowListCall
+	ListCalls    []FlowListCall
+	ListStatuses []int
 }
 
 // FlowListCall captures the query parameters the fake saw for one list call.
@@ -308,9 +310,32 @@ func registerFlowRoutes(mux *http.ServeMux, s *Server, record func(*http.Request
 			Cursor:            r.URL.Query().Get("cursor"),
 		}
 		s.Flows.ListCalls = append(s.Flows.ListCalls, call)
+		if len(s.Flows.ListStatuses) > 0 {
+			status := s.Flows.ListStatuses[0]
+			s.Flows.ListStatuses = s.Flows.ListStatuses[1:]
+			if status >= 400 {
+				writeJSON(w, status, map[string]string{"message": http.StatusText(status)})
+				return
+			}
+		}
 
-		result := make([]map[string]json.RawMessage, 0, len(s.Flows.Instances))
+		start := 0
+		if strings.HasPrefix(call.Cursor, "c") {
+			if index, err := strconv.Atoi(strings.TrimPrefix(call.Cursor, "c")); err == nil {
+				start = index + 1
+			}
+		}
+		limit := len(s.Flows.Instances)
+		if call.Limit != "" {
+			if parsed, err := strconv.Atoi(call.Limit); err == nil {
+				limit = parsed
+			}
+		}
+		result := make([]map[string]json.RawMessage, 0, limit)
 		for i, flow := range s.Flows.Instances {
+			if i < start {
+				continue
+			}
 			if len(call.WorkflowVersionId) > 0 && !slices.Contains(call.WorkflowVersionId, flowWorkflowVersionID(flow)) {
 				continue
 			}
@@ -318,6 +343,9 @@ func registerFlowRoutes(mux *http.ServeMux, s *Server, record func(*http.Request
 				"flow":   flow.Body,
 				"cursor": json.RawMessage(strconv.Quote("c" + strconv.Itoa(i))),
 			})
+			if len(result) == limit {
+				break
+			}
 		}
 		writeJSON(w, http.StatusOK, result)
 	})

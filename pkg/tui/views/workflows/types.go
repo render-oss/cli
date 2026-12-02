@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 	"github.com/render-oss/cli/pkg/types"
 	"github.com/render-oss/cli/pkg/workflows/store"
 )
@@ -46,6 +47,12 @@ type VersionReleaseInput struct {
 	WorkflowID string  `cli:"arg:0"`
 	CommitID   *string `cli:"commit"`
 	Wait       bool    `cli:"wait"`
+	Manifest   bool    `cli:"manifest"`
+}
+
+type VersionManifest struct {
+	Version *wfclient.WorkflowVersion `json:"version"`
+	Flows   []*wfclient.Flow          `json:"flows"`
 }
 
 func (t TaskListInput) Validate(interactive bool) error {
@@ -93,8 +100,8 @@ func (v VersionReleaseInput) Validate(isInteractive bool) error {
 		if types.IsNonZeroString(v.CommitID) {
 			return errors.New("workflow id must be specified when commit is specified")
 		}
-		if v.Wait {
-			return errors.New("workflow id must be specified when wait is true")
+		if v.Wait || v.Manifest {
+			return errors.New("workflow ID is required when using --wait or --manifest")
 		}
 		if !isInteractive {
 			return errors.New("workflow id must be specified when output is not interactive")

@@ -326,7 +326,7 @@ func (d *Dependencies) ResourceService() *resource.Service {
 
 func (d *Dependencies) WorkflowLoader() *workflowviews.WorkflowLoader {
 	return d.cache.workflowLoader.Get(func() *workflowviews.WorkflowLoader {
-		return workflowviews.NewWorkflowLoader(d.TaskRepo(), d.WorkflowService(), d.WorkflowVersionRepo(), d.WorkflowRepo())
+		return workflowviews.NewWorkflowLoader(d.TaskRepo(), d.FlowRunRepo(), d.WorkflowService(), d.WorkflowVersionRepo(), d.WorkflowRepo())
 	})
 }
 

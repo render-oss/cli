@@ -45,6 +45,9 @@ In interactive mode, you will be prompted to:
 			if err != nil {
 				return fmt.Errorf("failed to parse input: %w", err)
 			}
+			if input.Manifest {
+				input.Wait = true
+			}
 
 			// if wait flag is used, default to non-interactive output
 			if input.Wait {
@@ -66,6 +69,7 @@ In interactive mode, you will be prompted to:
 
 	versionReleaseCmd.Flags().String("commit", "", "Release the specified commit ID")
 	versionReleaseCmd.Flags().Bool("wait", false, "Wait for release completion and exit non-zero if release fails")
+	versionReleaseCmd.Flags().Bool("manifest", false, "Wait for release completion and return the version and flows")
 	setFlagPlaceholder(versionReleaseCmd.Flags(), "commit", "COMMIT_ID")
 	// optionally, image backed is not in scope for alpha, native env only
 	// versionReleaseCmd.Flags().String("image", "", "The Docker image URL to release")
@@ -74,6 +78,21 @@ In interactive mode, you will be prompted to:
 }
 
 func nonInteractiveVersionRelease(cmd *cobra.Command, input workflowviews.VersionReleaseInput, deps flows.WorkflowDeps) (bool, error) {
+	if input.Manifest {
+		loadManifest := func() (*workflowviews.VersionManifest, error) {
+			v, err := deps.WorkflowLoader().ReleaseVersion(cmd.Context(), input)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Waiting for release %s to complete...\n\n", v.Id); err != nil {
+				return nil, err
+			}
+			return deps.WorkflowLoader().LoadVersionManifest(cmd.Context(), input.WorkflowID, v.Id, input.CommitID)
+		}
+
+		return command.NonInteractiveWithConfirm(cmd, loadManifest, versionManifestText, deps.WorkflowLoader().VersionReleaseConfirm(cmd.Context(), input))
+	}
+
 	releaseVersion := func() (*wfclient.WorkflowVersion, error) {
 		v, err := deps.WorkflowLoader().ReleaseVersion(cmd.Context(), input)
 		if err != nil {
@@ -104,4 +123,12 @@ func nonInteractiveVersionRelease(cmd *cobra.Command, input workflowviews.Versio
 	}
 
 	return nonInteractive, nil
+}
+
+func versionManifestText(manifest *workflowviews.VersionManifest) string {
+	commitID := ""
+	if manifest.Version.CommitId != nil {
+		commitID = *manifest.Version.CommitId
+	}
+	return fmt.Sprintf("Version: %s\nCommit: %s\nStatus: %s\nFlows:\n%s", manifest.Version.Id, commitID, manifest.Version.Status, text.FlowTable(manifest.Flows))
 }

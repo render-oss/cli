@@ -73,6 +73,14 @@ func (m *mockVersionRepo) TriggerRelease(ctx context.Context, workflowID string,
 	return nil, nil
 }
 
+type mockFlowRepo struct {
+	listFlowsFn func(context.Context, *client.ListFlowsParams) (client.Cursor, []*wfclient.Flow, error)
+}
+
+func (m *mockFlowRepo) ListFlowsForManifest(ctx context.Context, params *client.ListFlowsParams) (client.Cursor, []*wfclient.Flow, error) {
+	return m.listFlowsFn(ctx, params)
+}
+
 // mockWorkflowRepo implements workflowRepoIface for testing. ListAllWorkflows
 // returns every workflow whose ID matches the filter and records each filter.
 type mockWorkflowRepo struct {
@@ -435,6 +443,83 @@ func TestReleaseVersion(t *testing.T) {
 
 }
 
+func TestLoadVersionManifest(t *testing.T) {
+	commitID := "5c3c45a00b923b214a539bc66c92c7e5eabe4298"
+	readyVersion := &wfclient.WorkflowVersion{Id: "wfv-new", WorkflowId: "wf-1", Status: wfclient.Ready, CommitId: &commitID}
+
+	t.Run("rejects a malformed commit ID", func(t *testing.T) {
+		loader := &WorkflowLoader{workflowVersionRepo: &mockVersionRepo{getVersionFn: func(context.Context, string) (*wfclient.WorkflowVersion, error) {
+			return &wfclient.WorkflowVersion{Id: "wfv-new", WorkflowId: "wf-1", Status: wfclient.Ready, CommitId: pointers.From(strings.Repeat("g", 64))}, nil
+		}}}
+
+		_, err := loader.LoadVersionManifest(context.Background(), "wf-1", "wfv-new", nil)
+
+		require.ErrorContains(t, err, "full Git commit ID")
+	})
+
+	for name, source := range map[string]*string{
+		"omitted commit": nil,
+		"SHA-256 commit": pointers.From(strings.Repeat("aB", 32)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			version := *readyVersion
+			version.CommitId = source
+			flow := &wfclient.Flow{Id: "flw-1"}
+			loader := &WorkflowLoader{
+				workflowVersionRepo: &mockVersionRepo{getVersionFn: func(context.Context, string) (*wfclient.WorkflowVersion, error) {
+					return &version, nil
+				}},
+				flowRepo: &mockFlowRepo{listFlowsFn: func(_ context.Context, params *client.ListFlowsParams) (client.Cursor, []*wfclient.Flow, error) {
+					require.Equal(t, []string{version.Id}, *params.WorkflowVersionId)
+					return "", []*wfclient.Flow{flow}, nil
+				}},
+			}
+
+			manifest, err := loader.LoadVersionManifest(context.Background(), "wf-1", version.Id, source)
+
+			require.NoError(t, err)
+			assert.Equal(t, source, manifest.Version.CommitId)
+			assert.Equal(t, []*wfclient.Flow{flow}, manifest.Flows)
+		})
+	}
+
+	t.Run("rejects a flow from another version", func(t *testing.T) {
+		wrongFlow := &wfclient.Flow{Id: "flw-wrong", WorkflowVersionId: pointers.From("wfv-other")}
+		loader := &WorkflowLoader{
+			workflowVersionRepo: &mockVersionRepo{getVersionFn: func(context.Context, string) (*wfclient.WorkflowVersion, error) {
+				return readyVersion, nil
+			}},
+			flowRepo: &mockFlowRepo{listFlowsFn: func(context.Context, *client.ListFlowsParams) (client.Cursor, []*wfclient.Flow, error) {
+				return "", []*wfclient.Flow{wrongFlow}, nil
+			}},
+		}
+
+		_, err := loader.LoadVersionManifest(context.Background(), "wf-1", "wfv-new", nil)
+
+		require.ErrorContains(t, err, "wfv-other")
+	})
+
+	t.Run("rejects a cursor cycle", func(t *testing.T) {
+		responses := []client.Cursor{"a", "b", "a"}
+		loader := &WorkflowLoader{
+			workflowVersionRepo: &mockVersionRepo{getVersionFn: func(context.Context, string) (*wfclient.WorkflowVersion, error) {
+				return readyVersion, nil
+			}},
+			flowRepo: &mockFlowRepo{listFlowsFn: func(context.Context, *client.ListFlowsParams) (client.Cursor, []*wfclient.Flow, error) {
+				next := responses[0]
+				responses = responses[1:]
+				return next, []*wfclient.Flow{}, nil
+			}},
+		}
+
+		manifest, err := loader.LoadVersionManifest(context.Background(), "wf-1", "wfv-new", nil)
+
+		require.Nil(t, manifest)
+		require.ErrorContains(t, err, "repeated cursor a")
+		assert.Empty(t, responses)
+	})
+}
+
 func TestValidateVersionSource(t *testing.T) {
 	full := "5c3c45a00b923b214a539bc66c92c7e5eabe4298"
 	tests := map[string]struct {
@@ -448,6 +533,7 @@ func TestValidateVersionSource(t *testing.T) {
 		"omitted request":  {resolved: &full},
 		"symbolic request": {resolved: &full, requested: pointers.From("main")},
 		"legacy response":  {requested: pointers.From(full)},
+		"wrong SHA-256":    {resolved: pointers.From(strings.Repeat("0", 64)), requested: pointers.From(strings.Repeat("1", 64)), wantError: "not requested commit"},
 		"wrong source":     {resolved: &full, requested: pointers.From(strings.Repeat("a", 40)), wantError: "not requested commit"},
 	}
 	for name, test := range tests {

@@ -76,7 +76,7 @@ func (d *localDeps) LogRepo() *logs.LogRepo {
 }
 
 func (d *localDeps) WorkflowLoader() *workflowviews.WorkflowLoader {
-	return workflowviews.NewWorkflowLoader(d.TaskRepo(), nil, nil, nil)
+	return workflowviews.NewWorkflowLoader(d.TaskRepo(), nil, nil, nil, nil)
 }
 
 func (d *localDeps) LogLoader() *views.LogLoader {

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/render-oss/cli/internal/fakes/renderapi"
 	"github.com/render-oss/cli/pkg/client"
@@ -149,6 +150,117 @@ func TestVersionReleaseRejectsMismatchesAndTerminalFailures(t *testing.T) {
 
 			require.ErrorContains(t, err, test.wantError)
 			assert.Empty(t, result.Stdout)
+		})
+	}
+}
+
+func TestVersionReleaseManifestDoesNotPrintPartialResult(t *testing.T) {
+	server := renderapi.NewServer(t)
+	server.WorkflowVersions.CreateBody = workflowVersionBody("wfv-new", "wf-1", "created", versionReleaseCommit)
+	server.WorkflowVersions.GetBodies["wfv-new"] = []json.RawMessage{workflowVersionBody("wfv-new", "wf-1", "ready", versionReleaseCommit)}
+	server.Flows.ListStatuses = []int{0, http.StatusInternalServerError}
+	for i := range 101 {
+		server.Flows.Add(&renderapi.Flow{Id: fmt.Sprintf("flw-%03d", i), Body: flowBody(i, "wf-1", "wfv-new")})
+	}
+
+	result, err := executeVersionReleaseCommand(t, server, "workflows", "versions", "release", "wf-1", "--manifest", "--confirm", "--output", "json")
+
+	require.Error(t, err)
+	assert.Empty(t, result.Stdout)
+	require.Len(t, server.Flows.ListCalls, 2)
+}
+
+func TestVersionReleaseManifestRejectsFailedVersions(t *testing.T) {
+	for _, status := range []string{"build_failed", "registration_failed"} {
+		t.Run(status, func(t *testing.T) {
+			server := renderapi.NewServer(t)
+			server.WorkflowVersions.CreateBody = workflowVersionBody("wfv-new", "wf-1", "created", versionReleaseCommit)
+			server.WorkflowVersions.GetBodies["wfv-new"] = []json.RawMessage{workflowVersionBody("wfv-new", "wf-1", status, versionReleaseCommit)}
+
+			result, err := executeVersionReleaseCommand(t, server, "workflows", "versions", "release", "wf-1", "--manifest", "--confirm", "--output", "json")
+
+			require.ErrorContains(t, err, "failed with status "+status)
+			assert.Empty(t, result.Stdout)
+			assert.Empty(t, server.Flows.ListCalls)
+		})
+	}
+}
+
+func flowBody(index int, workflowID, workflowVersionID string) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"id":"flw-%03d","name":"flow-%03d","workflowId":%q,"workflowVersionId":%q,"createdAt":"2026-11-30T20:00:00Z"}`, index, index, workflowID, workflowVersionID))
+}
+
+func TestVersionReleaseManifestJSONPagesExactVersion(t *testing.T) {
+	server := renderapi.NewServer(t)
+	server.WorkflowVersions.CreateBody = workflowVersionBody("wfv-new", "wf-1", "created", versionReleaseCommit)
+	server.WorkflowVersions.GetBodies["wfv-new"] = []json.RawMessage{
+		workflowVersionBody("wfv-new", "wf-1", "ready", strings.ToUpper(versionReleaseCommit)),
+	}
+	for i := range 101 {
+		server.Flows.Add(&renderapi.Flow{Id: fmt.Sprintf("flw-%03d", i), Body: flowBody(i, "wf-1", "wfv-new")})
+	}
+
+	result, err := executeVersionReleaseCommand(t, server, "workflows", "versions", "release", "wf-1", "--commit", versionReleaseCommit[:7], "--manifest", "--confirm", "--output", "json")
+
+	require.NoError(t, err)
+	var output struct {
+		Version struct {
+			ID       string `json:"id"`
+			CommitID string `json:"commitId"`
+			Status   string `json:"status"`
+		} `json:"version"`
+		Flows []struct {
+			ID                string  `json:"id"`
+			WorkflowVersionID *string `json:"workflowVersionId"`
+		} `json:"flows"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(result.Stdout), &output))
+	assert.Equal(t, "wfv-new", output.Version.ID)
+	assert.Equal(t, strings.ToUpper(versionReleaseCommit), output.Version.CommitID)
+	assert.Equal(t, "ready", output.Version.Status)
+	require.Len(t, output.Flows, 101)
+	for _, flow := range output.Flows {
+		require.NotNil(t, flow.WorkflowVersionID)
+		assert.Equal(t, "wfv-new", *flow.WorkflowVersionID)
+	}
+	require.Len(t, server.Flows.ListCalls, 2)
+	assert.Equal(t, []string{"wfv-new"}, server.Flows.ListCalls[0].WorkflowVersionId)
+	assert.Equal(t, "", server.Flows.ListCalls[0].Cursor)
+	assert.Equal(t, "c99", server.Flows.ListCalls[1].Cursor)
+	assert.Equal(t, 1, requestCount(server, http.MethodPost, "/workflowversions"))
+	assert.Equal(t, 1, requestCount(server, http.MethodGet, "/workflowversions/wfv-new"))
+	assert.Equal(t, 0, requestCount(server, http.MethodGet, "/workflowversions?"))
+}
+
+func TestVersionReleaseManifestEmptyOutputs(t *testing.T) {
+	for _, format := range []string{"json", "yaml", "text", ""} {
+		t.Run("output="+format, func(t *testing.T) {
+			server := renderapi.NewServer(t)
+			server.WorkflowVersions.CreateBody = workflowVersionBody("wfv-empty", "wf-1", "created", versionReleaseCommit)
+			server.WorkflowVersions.GetBodies["wfv-empty"] = []json.RawMessage{workflowVersionBody("wfv-empty", "wf-1", "ready", versionReleaseCommit)}
+
+			args := []string{"workflows", "versions", "release", "wf-1", "--manifest", "--confirm"}
+			if format != "" {
+				args = append(args, "--output", format)
+			}
+			result, err := executeVersionReleaseCommand(t, server, args...)
+
+			require.NoError(t, err)
+			switch format {
+			case "json":
+				var output map[string]any
+				require.NoError(t, json.Unmarshal([]byte(result.Stdout), &output))
+				assert.Equal(t, []any{}, output["flows"])
+			case "yaml":
+				var output map[string]any
+				require.NoError(t, yaml.Unmarshal([]byte(result.Stdout), &output))
+				assert.Equal(t, []any{}, output["flows"])
+			case "text", "":
+				assert.Contains(t, result.Stdout, "Version: wfv-empty")
+				assert.Contains(t, result.Stdout, "Commit: "+versionReleaseCommit)
+				assert.Contains(t, result.Stdout, "Status: ready")
+				assert.Contains(t, result.Stdout, "Flows:\nNAME")
+			}
 		})
 	}
 }

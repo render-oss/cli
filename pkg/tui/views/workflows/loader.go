@@ -12,6 +12,7 @@ import (
 	"github.com/render-oss/cli/pkg/client"
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 	workflows "github.com/render-oss/cli/pkg/client/workflows"
+	"github.com/render-oss/cli/pkg/flowrun"
 	"github.com/render-oss/cli/pkg/pointers"
 	"github.com/render-oss/cli/pkg/tasks"
 	"github.com/render-oss/cli/pkg/version"
@@ -36,6 +37,10 @@ type versionRepo interface {
 	TriggerRelease(ctx context.Context, workflowID string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error)
 }
 
+type flowRepo interface {
+	ListFlowsForManifest(ctx context.Context, params *client.ListFlowsParams) (client.Cursor, []*workflows.Flow, error)
+}
+
 // workflowRepo defines the workflow operations the loader needs (unexported; used for testability).
 type workflowRepoIface interface {
 	GetWorkflow(ctx context.Context, id string) (*wfclient.Workflow, error)
@@ -44,21 +49,23 @@ type workflowRepoIface interface {
 
 const defaultVersionPollInterval = 5 * time.Second
 
-var fullGitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+var fullGitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$`)
 
 type WorkflowLoader struct {
 	taskRepo            taskRepo
 	workflowService     *workflow.Service
 	workflowVersionRepo versionRepo
+	flowRepo            flowRepo
 	workflowRepo        workflowRepoIface
 
 	versionPollInterval *time.Duration
 	waitTimeout         *time.Duration
 }
 
-func NewWorkflowLoader(taskRepo *tasks.Repo, workflowService *workflow.Service, workflowVersionRepo *version.Repo, workflowRepo *workflow.Repo) *WorkflowLoader {
+func NewWorkflowLoader(taskRepo *tasks.Repo, flowRepo *flowrun.Repo, workflowService *workflow.Service, workflowVersionRepo *version.Repo, workflowRepo *workflow.Repo) *WorkflowLoader {
 	return &WorkflowLoader{
 		taskRepo:            taskRepo,
+		flowRepo:            flowRepo,
 		workflowService:     workflowService,
 		workflowVersionRepo: workflowVersionRepo,
 		workflowRepo:        workflowRepo,
@@ -193,6 +200,59 @@ func (w *WorkflowLoader) WaitForVersion(ctx context.Context, workflowID, workflo
 			}
 		}
 	}
+}
+
+func (w *WorkflowLoader) LoadVersionManifest(ctx context.Context, workflowID, workflowVersionID string, requestedCommit *string) (*VersionManifest, error) {
+	wfv, err := w.WaitForVersion(ctx, workflowID, workflowVersionID)
+	if err != nil {
+		return nil, err
+	}
+	if !workflowversion.IsSuccessful(wfv.Status) {
+		return nil, fmt.Errorf("release %s failed with status %s", wfv.Id, wfv.Status)
+	}
+	if wfv.CommitId != nil && !fullGitSHA.MatchString(*wfv.CommitId) {
+		return nil, fmt.Errorf("release %s did not return a full Git commit ID", wfv.Id)
+	}
+	if err := validateVersionSource(wfv, requestedCommit); err != nil {
+		return nil, err
+	}
+
+	flows := make([]*workflows.Flow, 0)
+	limit := 100
+	var cursor client.Cursor
+	seenCursors := make(map[client.Cursor]struct{})
+	for {
+		params := &client.ListFlowsParams{
+			Limit:             &limit,
+			WorkflowVersionId: pointers.From([]string{workflowVersionID}),
+		}
+		if cursor != "" {
+			params.Cursor = &cursor
+		}
+		next, page, err := w.flowRepo.ListFlowsForManifest(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		for _, flow := range page {
+			if flow.WorkflowVersionId != nil && *flow.WorkflowVersionId != workflowVersionID {
+				return nil, fmt.Errorf("flow %s belongs to workflow version %s, not %s", flow.Id, *flow.WorkflowVersionId, workflowVersionID)
+			}
+			if flow.WorkflowId != nil && *flow.WorkflowId != workflowID {
+				return nil, fmt.Errorf("flow %s belongs to workflow %s, not %s", flow.Id, *flow.WorkflowId, workflowID)
+			}
+		}
+		flows = append(flows, page...)
+		if next == "" {
+			break
+		}
+		if _, seen := seenCursors[next]; seen {
+			return nil, fmt.Errorf("flow pagination repeated cursor %s", next)
+		}
+		seenCursors[next] = struct{}{}
+		cursor = next
+	}
+
+	return &VersionManifest{Version: wfv, Flows: flows}, nil
 }
 
 func validateVersionSource(wfv *wfclient.WorkflowVersion, requestedCommit *string) error {

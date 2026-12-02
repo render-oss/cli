@@ -139,7 +139,14 @@ func TestVersionReleaseInputValidate(t *testing.T) {
 		input := VersionReleaseInput{Wait: true}
 		err := input.Validate(true)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "workflow id must be specified when wait is true")
+		assert.Contains(t, err.Error(), "workflow ID is required when using --wait or --manifest")
+	})
+
+	t.Run("empty workflow ID with manifest true errors", func(t *testing.T) {
+		input := VersionReleaseInput{Manifest: true}
+		err := input.Validate(true)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "workflow ID is required when using --wait or --manifest")
 	})
 
 	t.Run("non-interactive with empty workflow ID errors", func(t *testing.T) {
