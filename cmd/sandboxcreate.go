@@ -55,8 +55,8 @@ func (i *SandboxCreateInput) Validate(_ bool) error {
 	if i.Timeout < 0 {
 		return fmt.Errorf("invalid timeout %d: use 0 for no timeout, or a positive number of seconds", i.Timeout)
 	}
-	if i.IdleTimeout != 0 && (i.IdleTimeout < 300 || i.IdleTimeout > 86400) {
-		return fmt.Errorf("invalid idle timeout %d: use 0 to disable, or 300 to 86400 seconds", i.IdleTimeout)
+	if i.IdleTimeout != 0 && (i.IdleTimeout < 60 || i.IdleTimeout > 86400) {
+		return fmt.Errorf("invalid idle timeout %d: use 0 to disable, or 60 to 86400 seconds", i.IdleTimeout)
 	}
 	if _, err := resolveSandboxEnv(nil, i.EnvVars); err != nil {
 		return err

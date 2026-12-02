@@ -119,9 +119,9 @@ func TestSandboxCreateInputValidateIdleTimeout(t *testing.T) {
 		errContains string
 	}{
 		{name: "zero disables idle suspension", timeout: 0},
-		{name: "the enabled minimum", timeout: 300},
+		{name: "the enabled minimum", timeout: 60},
 		{name: "the maximum", timeout: 86400},
-		{name: "below the enabled minimum", timeout: 299, errContains: "invalid idle timeout 299"},
+		{name: "below the enabled minimum", timeout: 59, errContains: "invalid idle timeout 59"},
 		{name: "above the maximum", timeout: 86401, errContains: "invalid idle timeout 86401"},
 		{name: "negative", timeout: -1, errContains: "invalid idle timeout -1"},
 	}
