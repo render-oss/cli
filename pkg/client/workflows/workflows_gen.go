@@ -772,6 +772,8 @@ type WorkflowUpdate struct {
 
 // WorkflowVersion defines model for WorkflowVersion.
 type WorkflowVersion struct {
+	// CommitId The full Git commit ID used to build this workflow version. Omitted for image-backed versions.
+	CommitId   *string               `json:"commitId,omitempty"`
 	CreatedAt  time.Time             `json:"createdAt"`
 	Id         string                `json:"id"`
 	Name       string                `json:"name"`
