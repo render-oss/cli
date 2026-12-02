@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/render-oss/cli/pkg/client"
@@ -41,6 +43,8 @@ type workflowRepoIface interface {
 }
 
 const defaultVersionPollInterval = 5 * time.Second
+
+var fullGitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 type WorkflowLoader struct {
 	taskRepo            taskRepo
@@ -136,6 +140,9 @@ func (w *WorkflowLoader) ReleaseVersion(ctx context.Context, input VersionReleas
 	if wfv.WorkflowId != input.WorkflowID {
 		return nil, fmt.Errorf("created version %s belongs to workflow %s, not %s", wfv.Id, wfv.WorkflowId, input.WorkflowID)
 	}
+	if err := validateVersionSource(wfv, input.CommitID); err != nil {
+		return nil, err
+	}
 
 	return wfv, nil
 }
@@ -186,6 +193,16 @@ func (w *WorkflowLoader) WaitForVersion(ctx context.Context, workflowID, workflo
 			}
 		}
 	}
+}
+
+func validateVersionSource(wfv *wfclient.WorkflowVersion, requestedCommit *string) error {
+	if wfv.CommitId == nil || requestedCommit == nil || !fullGitSHA.MatchString(*wfv.CommitId) || !fullGitSHA.MatchString(*requestedCommit) {
+		return nil
+	}
+	if !strings.EqualFold(*wfv.CommitId, *requestedCommit) {
+		return fmt.Errorf("release %s resolved commit %s, not requested commit %s", wfv.Id, *wfv.CommitId, *requestedCommit)
+	}
+	return nil
 }
 
 func validateVersionIdentity(wfv *wfclient.WorkflowVersion, workflowID, workflowVersionID string) error {

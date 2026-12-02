@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -431,6 +432,34 @@ func TestReleaseVersion(t *testing.T) {
 		require.NotNil(t, capturedInput.CommitId)
 		assert.Equal(t, "abc123", *capturedInput.CommitId)
 	})
+
+}
+
+func TestValidateVersionSource(t *testing.T) {
+	full := "5c3c45a00b923b214a539bc66c92c7e5eabe4298"
+	tests := map[string]struct {
+		resolved  *string
+		requested *string
+		wantError string
+	}{
+		"full":             {resolved: &full, requested: pointers.From(full)},
+		"case insensitive": {resolved: pointers.From(strings.ToUpper(full)), requested: pointers.From(full)},
+		"hex-named ref":    {resolved: &full, requested: pointers.From("20261130")},
+		"omitted request":  {resolved: &full},
+		"symbolic request": {resolved: &full, requested: pointers.From("main")},
+		"legacy response":  {requested: pointers.From(full)},
+		"wrong source":     {resolved: &full, requested: pointers.From(strings.Repeat("a", 40)), wantError: "not requested commit"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := validateVersionSource(&wfclient.WorkflowVersion{Id: "wfv-1", CommitId: test.resolved}, test.requested)
+			if test.wantError != "" {
+				require.ErrorContains(t, err, test.wantError)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestWaitForVersion(t *testing.T) {

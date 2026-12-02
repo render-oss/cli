@@ -131,6 +131,7 @@ func TestVersionReleaseRejectsMismatchesAndTerminalFailures(t *testing.T) {
 		"created workflow":    {createdWorkflow: "wf-other", readyID: "wfv-new", status: "ready", commitID: versionReleaseCommit, wantError: "workflow wf-other"},
 		"ready version":       {createdWorkflow: "wf-1", readyID: "wfv-other", status: "ready", commitID: versionReleaseCommit, wantError: "received wfv-other"},
 		"ready workflow":      {createdWorkflow: "wf-1", readyID: "wfv-new", status: "ready", commitID: versionReleaseCommit, wantError: "workflow wf-other"},
+		"wrong commit":        {createdWorkflow: "wf-1", readyID: "wfv-new", status: "ready", commitID: strings.Repeat("a", 40), wantError: "not requested commit"},
 		"build failed":        {createdWorkflow: "wf-1", readyID: "wfv-new", status: "build_failed", commitID: versionReleaseCommit, wantError: "failed with status build_failed"},
 		"registration failed": {createdWorkflow: "wf-1", readyID: "wfv-new", status: "registration_failed", commitID: versionReleaseCommit, wantError: "failed with status registration_failed"},
 	}
