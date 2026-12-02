@@ -50,6 +50,42 @@ func (r *Repo) ListFlows(ctx context.Context, params *client.ListFlowsParams) (c
 	return cursorFromPageLength(params.Limit, (*resp.JSON200)[len(*resp.JSON200)-1].Cursor, len(result)), result, nil
 }
 
+func (r *Repo) ListFlowsForManifest(ctx context.Context, params *client.ListFlowsParams) (client.Cursor, []*workflows.Flow, error) {
+	var request client.ListFlowsParams
+	if params != nil {
+		request = *params
+	}
+	if request.Limit == nil {
+		request.Limit = new(100)
+	}
+	resp, err := r.client.ListFlowsWithResponse(ctx, &request)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to list flows: %w", err)
+	}
+	if err := client.ErrorFromResponse(resp); err != nil {
+		return "", nil, err
+	}
+	if resp.JSON200 == nil || *resp.JSON200 == nil {
+		return "", nil, fmt.Errorf("unexpected flow list response: %s", resp.Status())
+	}
+
+	page := *resp.JSON200
+	result := make([]*workflows.Flow, 0, len(page))
+	for _, item := range page {
+		flow := item.Flow
+		result = append(result, &flow)
+	}
+	if len(page) == 0 {
+		return "", result, nil
+	}
+
+	cursor := page[len(page)-1].Cursor
+	if len(page) >= *request.Limit && cursor == "" {
+		return "", nil, fmt.Errorf("flow list response omitted the continuation cursor for a full page")
+	}
+	return cursorFromPageLength(request.Limit, cursor, len(result)), result, nil
+}
+
 func (r *Repo) GetFlow(ctx context.Context, flowID string) (*workflows.Flow, error) {
 	resp, err := r.client.GetFlowWithResponse(ctx, flowID)
 	if err != nil {
