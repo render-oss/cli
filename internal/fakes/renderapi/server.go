@@ -318,6 +318,7 @@ type Server struct {
 	Flows              *FlowResource
 	FlowRuns           *FlowRunResource
 	Workflows          *Resource[*wfclient.Workflow]
+	WorkflowVersions   *WorkflowVersionResource
 	userErrorQueue     []int
 
 	// SharedFilesystems has no error injection; add it when a test needs it.
@@ -443,6 +444,7 @@ func NewServer(t *testing.T) *Server {
 		Flows:              &FlowResource{},
 		FlowRuns:           &FlowRunResource{},
 		Workflows:          &Resource[*wfclient.Workflow]{},
+		WorkflowVersions:   &WorkflowVersionResource{GetBodies: map[string][]json.RawMessage{}},
 	}
 	s.SharedFilesystems = &Resource[*sharedfilesystemsclient.SharedFilesystem]{}
 

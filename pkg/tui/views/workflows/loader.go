@@ -31,7 +31,7 @@ type taskRepo interface {
 type versionRepo interface {
 	ListVersions(ctx context.Context, workflowID string, params *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error)
 	GetVersion(ctx context.Context, workflowVersionID string) (*wfclient.WorkflowVersion, error)
-	TriggerRelease(ctx context.Context, workflowID string, input version.TriggerReleaseInput) error
+	TriggerRelease(ctx context.Context, workflowID string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error)
 }
 
 // workflowRepo defines the workflow operations the loader needs (unexported; used for testability).
@@ -40,10 +40,7 @@ type workflowRepoIface interface {
 	ListAllWorkflows(ctx context.Context, params *client.ListWorkflowsParams) ([]*wfclient.Workflow, error)
 }
 
-const (
-	defaultVersionPollInterval        = 5 * time.Second
-	defaultVersionReleasePollInterval = time.Second
-)
+const defaultVersionPollInterval = 5 * time.Second
 
 type WorkflowLoader struct {
 	taskRepo            taskRepo
@@ -51,8 +48,8 @@ type WorkflowLoader struct {
 	workflowVersionRepo versionRepo
 	workflowRepo        workflowRepoIface
 
-	versionPollInterval        *time.Duration
-	versionReleasePollInterval *time.Duration
+	versionPollInterval *time.Duration
+	waitTimeout         *time.Duration
 }
 
 func NewWorkflowLoader(taskRepo *tasks.Repo, workflowService *workflow.Service, workflowVersionRepo *version.Repo, workflowRepo *workflow.Repo) *WorkflowLoader {
@@ -130,23 +127,26 @@ func (w *WorkflowLoader) ReleaseVersion(ctx context.Context, input VersionReleas
 		input.CommitID = nil
 	}
 
-	err := w.workflowVersionRepo.TriggerRelease(ctx, input.WorkflowID, version.TriggerReleaseInput{
+	wfv, err := w.workflowVersionRepo.TriggerRelease(ctx, input.WorkflowID, version.TriggerReleaseInput{
 		CommitId: input.CommitID,
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	wfv, err := w.WaitForVersionRelease(ctx, input.WorkflowID)
-	if err != nil {
-		return nil, err
+	if wfv.WorkflowId != input.WorkflowID {
+		return nil, fmt.Errorf("created version %s belongs to workflow %s, not %s", wfv.Id, wfv.WorkflowId, input.WorkflowID)
 	}
 
 	return wfv, nil
 }
 
 func (w *WorkflowLoader) WaitForVersion(ctx context.Context, workflowID, workflowVersionID string) (*wfclient.WorkflowVersion, error) {
-	timeoutTimer := time.NewTimer(versionTimeout)
+	timeout := versionTimeout
+	if w.waitTimeout != nil {
+		timeout = *w.waitTimeout
+	}
+	timeoutTimer := time.NewTimer(timeout)
+	defer timeoutTimer.Stop()
 	pollInterval := defaultVersionPollInterval
 	if w.versionPollInterval != nil {
 		pollInterval = *w.versionPollInterval
@@ -159,17 +159,25 @@ func (w *WorkflowLoader) WaitForVersion(ctx context.Context, workflowID, workflo
 	if err != nil {
 		return nil, err
 	}
+	if err := validateVersionIdentity(v, workflowID, workflowVersionID); err != nil {
+		return nil, err
+	}
 	if workflowversion.IsComplete(v.Status) {
 		return v, nil
 	}
 
 	for {
 		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		case <-timeoutTimer.C:
 			return nil, fmt.Errorf("timed out waiting for release to finish")
 		case <-ticker.C:
 			v, err := w.workflowVersionRepo.GetVersion(ctx, workflowVersionID)
 			if err != nil {
+				return nil, err
+			}
+			if err := validateVersionIdentity(v, workflowID, workflowVersionID); err != nil {
 				return nil, err
 			}
 
@@ -180,39 +188,17 @@ func (w *WorkflowLoader) WaitForVersion(ctx context.Context, workflowID, workflo
 	}
 }
 
-func (w *WorkflowLoader) WaitForVersionRelease(ctx context.Context, workflowID string) (*wfclient.WorkflowVersion, error) {
-	timeoutTimer := time.NewTimer(versionReleaseTimeout)
-	releasePollInterval := defaultVersionReleasePollInterval
-	if w.versionReleasePollInterval != nil {
-		releasePollInterval = *w.versionReleasePollInterval
+func validateVersionIdentity(wfv *wfclient.WorkflowVersion, workflowID, workflowVersionID string) error {
+	if wfv == nil {
+		return fmt.Errorf("workflow version %s returned an empty response", workflowVersionID)
 	}
-	ticker := time.NewTicker(releasePollInterval)
-	defer ticker.Stop()
-
-	// Check immediately before waiting for the first tick
-	_, wfv, err := w.workflowVersionRepo.ListVersions(ctx, workflowID, &client.ListWorkflowVersionsParams{Limit: pointers.From(1)})
-	if err != nil {
-		return nil, err
+	if wfv.Id != workflowVersionID {
+		return fmt.Errorf("requested workflow version %s but received %s", workflowVersionID, wfv.Id)
 	}
-	if len(wfv) > 0 {
-		return wfv[0], nil
+	if wfv.WorkflowId != workflowID {
+		return fmt.Errorf("workflow version %s belongs to workflow %s, not %s", wfv.Id, wfv.WorkflowId, workflowID)
 	}
-
-	for {
-		select {
-		case <-timeoutTimer.C:
-			return nil, fmt.Errorf("timed out waiting for version to be created")
-		case <-ticker.C:
-			_, wfv, err := w.workflowVersionRepo.ListVersions(ctx, workflowID, &client.ListWorkflowVersionsParams{Limit: pointers.From(1)})
-			if err != nil {
-				return nil, err
-			}
-
-			if len(wfv) > 0 {
-				return wfv[0], nil
-			}
-		}
-	}
+	return nil
 }
 
 func (w *WorkflowLoader) VersionReleaseConfirm(ctx context.Context, input VersionReleaseInput) func() (string, error) {

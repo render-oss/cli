@@ -2,6 +2,7 @@ package version
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/render-oss/cli/pkg/client"
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
@@ -54,18 +55,22 @@ type TriggerReleaseInput struct {
 	CommitId *string
 }
 
-func (d *Repo) TriggerRelease(ctx context.Context, workflowID string, input TriggerReleaseInput) error {
+func (d *Repo) TriggerRelease(ctx context.Context, workflowID string, input TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
 	resp, err := d.client.CreateWorkflowVersionWithResponse(ctx, client.CreateWorkflowVersionJSONRequestBody{
 		WorkflowId: workflowID,
 		Commit:     input.CommitId,
 	})
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("release may already have started, but the server response could not be read: %w", err)
 	}
 
 	if err := client.ErrorFromResponse(resp); err != nil {
-		return err
+		return nil, err
 	}
 
-	return nil
+	if resp.JSON201 == nil || resp.JSON201.Id == "" {
+		return nil, fmt.Errorf("release may already have started, but the server did not return the created workflow version")
+	}
+
+	return resp.JSON201, nil
 }

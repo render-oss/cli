@@ -74,32 +74,18 @@ In interactive mode, you will be prompted to:
 }
 
 func nonInteractiveVersionRelease(cmd *cobra.Command, input workflowviews.VersionReleaseInput, deps flows.WorkflowDeps) (bool, error) {
-	var wfv *wfclient.WorkflowVersion
 	releaseVersion := func() (*wfclient.WorkflowVersion, error) {
 		v, err := deps.WorkflowLoader().ReleaseVersion(cmd.Context(), input)
 		if err != nil {
 			return nil, err
 		}
 
-		if v == nil {
-			_, err = fmt.Fprintf(cmd.OutOrStderr(), "Waiting for version to be released...\n\n")
-			if err != nil {
-				return nil, err
-			}
-			wfv, err = deps.WorkflowLoader().WaitForVersionRelease(cmd.Context(), input.WorkflowID)
-			if err != nil {
-				return nil, err
-			}
-
-			v = wfv
-		}
-
 		if input.Wait {
-			_, err = fmt.Fprintf(cmd.OutOrStderr(), "Waiting for release %s to complete...\n\n", v.Id)
+			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "Waiting for release %s to complete...\n\n", v.Id)
 			if err != nil {
 				return nil, err
 			}
-			wfv, err = deps.WorkflowLoader().WaitForVersion(cmd.Context(), input.WorkflowID, v.Id)
+			wfv, err := deps.WorkflowLoader().WaitForVersion(cmd.Context(), input.WorkflowID, v.Id)
 			if err != nil {
 				return nil, err
 			}

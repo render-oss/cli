@@ -14,7 +14,6 @@ import (
 )
 
 const versionTimeout = time.Hour
-const versionReleaseTimeout = time.Minute
 
 type VersionReleaseView struct {
 	formAction     *tui.FormWithAction[*wfclient.WorkflowVersion]

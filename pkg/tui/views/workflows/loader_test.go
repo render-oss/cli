@@ -48,7 +48,7 @@ func (m *mockTaskRepo) CancelTaskRun(context.Context, string) error { return nil
 type mockVersionRepo struct {
 	listVersionsFn   func(ctx context.Context, workflowID string, params *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error)
 	getVersionFn     func(ctx context.Context, id string) (*wfclient.WorkflowVersion, error)
-	triggerReleaseFn func(ctx context.Context, workflowID string, input version.TriggerReleaseInput) error
+	triggerReleaseFn func(ctx context.Context, workflowID string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error)
 }
 
 func (m *mockVersionRepo) ListVersions(ctx context.Context, workflowID string, params *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
@@ -65,11 +65,11 @@ func (m *mockVersionRepo) GetVersion(ctx context.Context, id string) (*wfclient.
 	return nil, nil
 }
 
-func (m *mockVersionRepo) TriggerRelease(ctx context.Context, workflowID string, input version.TriggerReleaseInput) error {
+func (m *mockVersionRepo) TriggerRelease(ctx context.Context, workflowID string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
 	if m.triggerReleaseFn != nil {
 		return m.triggerReleaseFn(ctx, workflowID, input)
 	}
-	return nil
+	return nil, nil
 }
 
 // mockWorkflowRepo implements workflowRepoIface for testing. ListAllWorkflows
@@ -355,15 +355,17 @@ func TestLoadTaskList(t *testing.T) {
 }
 
 func TestReleaseVersion(t *testing.T) {
-	readyVersion := &wfclient.WorkflowVersion{Id: "wfv-new", Name: "v2", Status: wfclient.Ready}
+	createdVersion := &wfclient.WorkflowVersion{Id: "wfv-new", Name: "v2", Status: wfclient.Created, WorkflowId: "wf-1"}
 
-	t.Run("happy path triggers release and returns version", func(t *testing.T) {
+	t.Run("returns the version from create without listing", func(t *testing.T) {
+		listCalls := 0
 		versionRepo := &mockVersionRepo{
-			triggerReleaseFn: func(context.Context, string, version.TriggerReleaseInput) error {
-				return nil
+			triggerReleaseFn: func(context.Context, string, version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
+				return createdVersion, nil
 			},
 			listVersionsFn: func(_ context.Context, _ string, _ *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
-				return "c1", []*wfclient.WorkflowVersion{readyVersion}, nil
+				listCalls++
+				return "", nil, nil
 			},
 		}
 
@@ -373,12 +375,13 @@ func TestReleaseVersion(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, v)
 		assert.Equal(t, "wfv-new", v.Id)
+		assert.Zero(t, listCalls)
 	})
 
 	t.Run("trigger failure propagates error", func(t *testing.T) {
 		versionRepo := &mockVersionRepo{
-			triggerReleaseFn: func(context.Context, string, version.TriggerReleaseInput) error {
-				return errors.New("internal error")
+			triggerReleaseFn: func(context.Context, string, version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
+				return nil, errors.New("internal error")
 			},
 		}
 
@@ -391,12 +394,9 @@ func TestReleaseVersion(t *testing.T) {
 	t.Run("empty commit ID is cleared to nil", func(t *testing.T) {
 		var capturedInput version.TriggerReleaseInput
 		versionRepo := &mockVersionRepo{
-			triggerReleaseFn: func(_ context.Context, _ string, input version.TriggerReleaseInput) error {
+			triggerReleaseFn: func(_ context.Context, _ string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
 				capturedInput = input
-				return nil
-			},
-			listVersionsFn: func(_ context.Context, _ string, _ *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
-				return "c1", []*wfclient.WorkflowVersion{readyVersion}, nil
+				return createdVersion, nil
 			},
 		}
 
@@ -414,12 +414,9 @@ func TestReleaseVersion(t *testing.T) {
 	t.Run("non-empty commit ID is sent", func(t *testing.T) {
 		var capturedInput version.TriggerReleaseInput
 		versionRepo := &mockVersionRepo{
-			triggerReleaseFn: func(_ context.Context, _ string, input version.TriggerReleaseInput) error {
+			triggerReleaseFn: func(_ context.Context, _ string, input version.TriggerReleaseInput) (*wfclient.WorkflowVersion, error) {
 				capturedInput = input
-				return nil
-			},
-			listVersionsFn: func(_ context.Context, _ string, _ *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
-				return "c1", []*wfclient.WorkflowVersion{readyVersion}, nil
+				return createdVersion, nil
 			},
 		}
 
@@ -436,41 +433,11 @@ func TestReleaseVersion(t *testing.T) {
 	})
 }
 
-func TestWaitForVersionRelease(t *testing.T) {
-	t.Run("returns version immediately when available", func(t *testing.T) {
-		v := &wfclient.WorkflowVersion{Id: "wfv-1", Status: wfclient.Ready}
-		versionRepo := &mockVersionRepo{
-			listVersionsFn: func(_ context.Context, _ string, _ *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
-				return "c1", []*wfclient.WorkflowVersion{v}, nil
-			},
-		}
-
-		loader := &WorkflowLoader{workflowVersionRepo: versionRepo}
-		result, err := loader.WaitForVersionRelease(context.Background(), "wf-1")
-
-		require.NoError(t, err)
-		assert.Equal(t, "wfv-1", result.Id)
-	})
-
-	t.Run("returns error on repo failure", func(t *testing.T) {
-		versionRepo := &mockVersionRepo{
-			listVersionsFn: func(_ context.Context, _ string, _ *client.ListWorkflowVersionsParams) (client.Cursor, []*wfclient.WorkflowVersion, error) {
-				return "", nil, errors.New("api error")
-			},
-		}
-
-		loader := &WorkflowLoader{workflowVersionRepo: versionRepo}
-		_, err := loader.WaitForVersionRelease(context.Background(), "wf-1")
-
-		require.Error(t, err)
-	})
-}
-
 func TestWaitForVersion(t *testing.T) {
 	t.Run("returns immediately when version is complete", func(t *testing.T) {
 		versionRepo := &mockVersionRepo{
 			getVersionFn: func(_ context.Context, _ string) (*wfclient.WorkflowVersion, error) {
-				return &wfclient.WorkflowVersion{Id: "wfv-1", Status: wfclient.Ready}, nil
+				return &wfclient.WorkflowVersion{Id: "wfv-1", WorkflowId: "wf-1", Status: wfclient.Ready}, nil
 			},
 		}
 
@@ -485,7 +452,7 @@ func TestWaitForVersion(t *testing.T) {
 	t.Run("returns failed version when build failed", func(t *testing.T) {
 		versionRepo := &mockVersionRepo{
 			getVersionFn: func(_ context.Context, _ string) (*wfclient.WorkflowVersion, error) {
-				return &wfclient.WorkflowVersion{Id: "wfv-1", Status: wfclient.BuildFailed}, nil
+				return &wfclient.WorkflowVersion{Id: "wfv-1", WorkflowId: "wf-1", Status: wfclient.BuildFailed}, nil
 			},
 		}
 
@@ -505,7 +472,7 @@ func TestWaitForVersion(t *testing.T) {
 				if count >= 2 {
 					status = wfclient.Ready
 				}
-				return &wfclient.WorkflowVersion{Id: "wfv-1", Status: status}, nil
+				return &wfclient.WorkflowVersion{Id: "wfv-1", WorkflowId: "wf-1", Status: status}, nil
 			},
 		}
 
@@ -515,5 +482,19 @@ func TestWaitForVersion(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, wfclient.Ready, v.Status)
 		assert.GreaterOrEqual(t, atomic.LoadInt32(&callCount), int32(2), "should have polled at least twice")
+	})
+
+	t.Run("times out", func(t *testing.T) {
+		loader := &WorkflowLoader{
+			workflowVersionRepo: &mockVersionRepo{getVersionFn: func(context.Context, string) (*wfclient.WorkflowVersion, error) {
+				return &wfclient.WorkflowVersion{Id: "wfv-1", WorkflowId: "wf-1", Status: wfclient.Building}, nil
+			}},
+			versionPollInterval: pointers.From(time.Hour),
+			waitTimeout:         pointers.From(time.Millisecond),
+		}
+
+		_, err := loader.WaitForVersion(context.Background(), "wf-1", "wfv-1")
+
+		require.ErrorContains(t, err, "timed out")
 	})
 }

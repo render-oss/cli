@@ -1,6 +1,7 @@
 package renderapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,6 +11,13 @@ import (
 	"github.com/render-oss/cli/pkg/client"
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 )
+
+type WorkflowVersionResource struct {
+	Resource[*wfclient.WorkflowVersion]
+	CreateStatus int
+	CreateBody   json.RawMessage
+	GetBodies    map[string][]json.RawMessage
+}
 
 // NewWorkflow returns a Workflow with sensible defaults for any zero-value
 // fields: a generated ID, a name, a region, and non-zero timestamps.
@@ -37,6 +45,48 @@ func NewWorkflow(w wfclient.Workflow) *wfclient.Workflow {
 // on the shared mux. The list supports the ownerId and workflowID filters and
 // returns every match on a single page.
 func registerWorkflowRoutes(mux *http.ServeMux, s *Server, record func(*http.Request)) {
+	mux.HandleFunc("POST /workflowversions", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		status := s.WorkflowVersions.CreateStatus
+		if status == 0 {
+			status = http.StatusCreated
+		}
+		if len(s.WorkflowVersions.CreateBody) == 0 {
+			w.WriteHeader(status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(s.WorkflowVersions.CreateBody)
+	})
+
+	mux.HandleFunc("GET /workflowversions/{workflowVersionId}", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		id := r.PathValue("workflowVersionId")
+		bodies := s.WorkflowVersions.GetBodies[id]
+		if len(bodies) > 0 {
+			body := bodies[0]
+			s.WorkflowVersions.GetBodies[id] = bodies[1:]
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(body)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	mux.HandleFunc("GET /workflowversions", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		result := make([]client.WorkflowVersionWithCursor, 0, len(s.WorkflowVersions.Instances))
+		for i, version := range s.WorkflowVersions.Instances {
+			result = append(result, client.WorkflowVersionWithCursor{
+				Cursor:          client.Cursor(fmt.Sprintf("c%d", i)),
+				WorkflowVersion: *version,
+			})
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+
 	mux.HandleFunc("GET /workflows", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		ownerIDs := queryListValues(r, "ownerId")
