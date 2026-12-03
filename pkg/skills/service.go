@@ -218,16 +218,14 @@ func SaveInstallStateWithScope(installed []SkillInfo, selectedTools []Tool, tmpD
 	}
 	merged = append(merged, newSkills...)
 
-	// Merge tool names (union of existing and newly selected). A selected
-	// tool replaces its former name, such as Cursor for Grok Build.
+	// Merge tool names (union of existing and newly selected), saving Grok
+	// Build as Cursor.
 	toolSet := make(map[string]bool)
 	for _, name := range existing.Tools {
-		if _, ok := LookupTool(selectedTools, name); !ok {
-			toolSet[name] = true
-		}
+		toolSet[savedToolName(name)] = true
 	}
 	for _, name := range ToolNames(selectedTools) {
-		toolSet[name] = true
+		toolSet[savedToolName(name)] = true
 	}
 	var mergedTools []string
 	for name := range toolSet {

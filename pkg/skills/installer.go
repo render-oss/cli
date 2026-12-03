@@ -124,14 +124,21 @@ func detectTools(home string, lookPath func(file string) (string, error)) []Tool
 // cursorTool returns the name and config directory of Cursor, which is now
 // Grok Build. The Grok Build desktop app keeps its files in ~/.cursor and
 // installs a grok-build command; without that command, ~/.cursor is still
-// detected as Cursor, even if ~/.grok exists: the Grok CLI reads
-// ~/.cursor/skills by default, and other tools also use ~/.grok. Render skills
-// already in ~/.grok/skills keep Grok Build there either way.
+// detected as Cursor, even with the Grok CLI: it reads ~/.cursor/skills by
+// default. The Grok CLI is recognized by ~/.grok/config.toml, since other
+// tools also use ~/.grok. Render skills already in ~/.grok/skills keep Grok
+// Build there either way. An empty parentDir means neither is present.
 func cursorTool(home string, lookPath func(file string) (string, error)) (name, parentDir string) {
 	cursorDir := filepath.Join(home, ".cursor")
+	grokDir := filepath.Join(home, ".grok")
 	_, err := lookPath("grok-build")
-	if err != nil && !hasRenderSkills(filepath.Join(home, ".grok", "skills")) && dirExists(cursorDir) {
+	hasGrokBuildCmd := err == nil
+	hasGrokSkills := hasRenderSkills(filepath.Join(grokDir, "skills"))
+	if !hasGrokBuildCmd && !hasGrokSkills && dirExists(cursorDir) {
 		return cursorName, cursorDir
+	}
+	if !dirExists(cursorDir) && !hasGrokSkills && !fileExists(filepath.Join(grokDir, "config.toml")) {
+		return grokBuildName, ""
 	}
 	return grokBuildName, grokBuildDir(home)
 }
@@ -171,10 +178,16 @@ func FilterTools(tools []Tool, filter string) []Tool {
 // matchesTool reports whether filter (lowercase) is part of the tool's name;
 // Grok Build also matches as Cursor.
 func matchesTool(t Tool, filter string) bool {
-	if strings.Contains(strings.ToLower(t.Name), filter) {
-		return true
+	names := []string{t.Name}
+	if savedToolName(t.Name) == cursorName {
+		names = []string{cursorName, grokBuildName}
 	}
-	return t.Name == grokBuildName && strings.Contains(strings.ToLower(cursorName), filter)
+	for _, name := range names {
+		if strings.Contains(strings.ToLower(name), filter) {
+			return true
+		}
+	}
+	return false
 }
 
 // LookupTool returns the tool with the given name. A tool name saved as Cursor
@@ -188,8 +201,9 @@ func LookupTool(tools []Tool, name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-// savedToolName returns the name to compare saved tool names by, treating
-// Grok Build as Cursor.
+// savedToolName returns the name a tool is saved under: Grok Build is saved
+// as Cursor, so older versions of the CLI still find it, and the saved name
+// doesn't depend on whether the grok-build command is on PATH.
 func savedToolName(name string) string {
 	if name == grokBuildName {
 		return cursorName
@@ -520,9 +534,9 @@ func ScanInstalledState(tools []Tool) (installed []InstalledSkill, toolNames []s
 		if len(found) == 0 {
 			continue
 		}
-		if !toolSeen[t.Name] {
-			toolSeen[t.Name] = true
-			toolNames = append(toolNames, t.Name)
+		if name := savedToolName(t.Name); !toolSeen[name] {
+			toolSeen[name] = true
+			toolNames = append(toolNames, name)
 		}
 		for _, s := range found {
 			key := "user:" + s.DirName
@@ -547,9 +561,9 @@ func ScanInstalledState(tools []Tool) (installed []InstalledSkill, toolNames []s
 			if len(found) == 0 {
 				continue
 			}
-			if !toolSeen[t.Name] {
-				toolSeen[t.Name] = true
-				toolNames = append(toolNames, t.Name)
+			if name := savedToolName(t.Name); !toolSeen[name] {
+				toolSeen[name] = true
+				toolNames = append(toolNames, name)
 			}
 			for _, s := range found {
 				key := "project:" + s.DirName
@@ -676,4 +690,9 @@ func copyFile(src, dst string) error {
 func dirExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }

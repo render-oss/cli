@@ -76,7 +76,7 @@ var knownTools = map[string]ToolConfig{
 	"Gemini CLI":                  {Name: "Gemini CLI", ParentDir: ".gemini"},
 	"GitHub Copilot":              {Name: "GitHub Copilot", ParentDir: ".copilot"},
 	"Goose":                       {Name: "Goose", ParentDir: ".config/goose"},
-	"Grok Build":                  {Name: "Grok Build", ParentDir: ".grok"},
+	"Grok Build":                  {Name: "Grok Build", ParentDir: ".grok"}, // or .cursor; see grokBuildDir
 	"iFlow CLI":                   {Name: "iFlow CLI", ParentDir: ".iflow"},
 	"Junie":                       {Name: "Junie", ParentDir: ".junie"},
 	"Kilo Code":                   {Name: "Kilo Code", ParentDir: ".kilocode"},
