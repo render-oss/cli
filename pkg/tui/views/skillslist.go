@@ -144,15 +144,7 @@ func (v *SkillsListView) renderOutput(warnings []string) string {
 	}
 
 	// Filter skills by scope if specified
-	filteredSkills := v.state.Skills
-	if v.scopeFilter != "" {
-		filteredSkills = nil
-		for _, sk := range v.state.Skills {
-			if sk.EffectiveScope() == v.scopeFilter {
-				filteredSkills = append(filteredSkills, sk)
-			}
-		}
-	}
+	filteredSkills := skills.FilterSkillsByScope(v.state.Skills, v.scopeFilter)
 
 	// No skills installed.
 	if len(filteredSkills) == 0 {

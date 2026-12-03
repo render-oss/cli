@@ -1,9 +1,14 @@
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
+	"github.com/render-oss/cli/pkg/command"
 	"github.com/render-oss/cli/pkg/skills"
+	"github.com/render-oss/cli/pkg/style"
+	"github.com/render-oss/cli/pkg/text"
 	"github.com/render-oss/cli/pkg/tui"
 	"github.com/render-oss/cli/pkg/tui/views"
 )
@@ -21,7 +26,10 @@ Use --scope to filter by installation scope (user or project).`,
   render skills list
 
   # List project-scoped skills only
-  render skills list --scope project`,
+  render skills list --scope project
+
+  # Output as JSON
+  render skills list -o json`,
 		SilenceUsage: true,
 	}
 
@@ -38,6 +46,24 @@ Use --scope to filter by installation scope (user or project).`,
 			if err != nil {
 				return err
 			}
+		}
+
+		if nonInteractive, err := command.NonInteractive(cmd, func() (*skills.ListResult, error) {
+			loaded, err := loadState()
+			if err != nil {
+				return nil, err
+			}
+			// JSON and YAML also carry the warnings, but print them to stderr
+			// too so text output shows them without mixing them into the tables.
+			warning := style.Status.Foreground(style.ColorWarning).Render("Warning:")
+			for _, w := range loaded.Warnings {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", warning, w)
+			}
+			return skills.NewListResult(loaded, scope), nil
+		}, text.SkillTables); err != nil {
+			return err
+		} else if nonInteractive {
+			return nil
 		}
 
 		// Push TUI view onto the stack.
