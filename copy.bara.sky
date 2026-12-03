@@ -14,7 +14,6 @@ DESTINATION_FILES = [
   ".gitignore",
   ".golangci.yml",
   ".goreleaser.yml",
-  "AGENTS.md",
   "LICENSE",
   "README.md",
   "SECURITY.md",
@@ -27,6 +26,8 @@ DESTINATION_FILES = [
 ]
 
 DESTINATION_FILES_EXCLUDE = [
+  # Agent guides link to internal docs and tools.
+  "**/AGENTS.md",
   ".github/CODEOWNERS",
   ".github/renovate.json",
   ".github/workflows/copybara-push.yaml",
