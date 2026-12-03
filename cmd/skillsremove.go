@@ -12,15 +12,16 @@ import (
 	"github.com/render-oss/cli/pkg/tui/views"
 )
 
-var skillsRemoveCmd = &cobra.Command{
-	Use:   "remove",
-	Short: "Remove installed Render skills from AI coding tools",
-	Long: `Remove previously installed Render skills from detected AI coding tools.
+func newSkillsRemoveCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "remove",
+		Short: "Remove installed Render skills from AI coding tools",
+		Long: `Remove previously installed Render skills from detected AI coding tools.
 
 By default an interactive prompt lets you pick which skills to remove. Use --skill and --all flags to skip the prompts.
 
 Use --scope to remove from a specific scope (user or project).`,
-	Example: `  # Remove skills interactively
+		Example: `  # Remove skills interactively
   render skills remove
 
   # Remove specific skills
@@ -28,50 +29,53 @@ Use --scope to remove from a specific scope (user or project).`,
 
   # Remove all project-scoped skills
   render skills remove --all --scope project`,
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		skillFilter, _ := cmd.Flags().GetStringSlice("skill")
-		toolFilter, _ := cmd.Flags().GetString("tool")
-		removeAll, _ := cmd.Flags().GetBool("all")
-		scopeFilter, _ := cmd.Flags().GetString("scope")
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			skillFilter, _ := cmd.Flags().GetStringSlice("skill")
+			toolFilter, _ := cmd.Flags().GetString("tool")
+			removeAll, _ := cmd.Flags().GetBool("all")
+			scopeFilter, _ := cmd.Flags().GetString("scope")
 
-		// Parse scope if provided
-		var scope skills.Scope
-		if scopeFilter != "" {
-			var err error
-			scope, err = skills.ParseScope(scopeFilter)
-			if err != nil {
-				return err
+			// Parse scope if provided
+			var scope skills.Scope
+			if scopeFilter != "" {
+				var err error
+				scope, err = skills.ParseScope(scopeFilter)
+				if err != nil {
+					return err
+				}
 			}
-		}
 
-		// Non-interactive path: flags provided.
-		if removeAll || len(skillFilter) > 0 {
-			return nonInteractiveSkillsRemove(cmd, skillFilter, toolFilter, removeAll, scope)
-		}
+			// Non-interactive path: flags provided.
+			if removeAll || len(skillFilter) > 0 {
+				return nonInteractiveSkillsRemove(cmd, skillFilter, toolFilter, removeAll, scope)
+			}
 
-		// Interactive path: push TUI view onto the stack.
-		// We push directly (not via AddToStackFunc) because skills are
-		// purely local — there's no CLI command string to copy.
-		ctx := cmd.Context()
-		stack := tui.GetStackFromContext(ctx)
-		stack.Push(tui.ModelWithCmd{
-			Model:      views.NewSkillsRemoveView(scope),
-			Breadcrumb: "Remove Skills",
-		})
-		return nil
-	},
+			// Interactive path: push TUI view onto the stack.
+			// We push directly (not via AddToStackFunc) because skills are
+			// purely local — there's no CLI command string to copy.
+			ctx := cmd.Context()
+			stack := tui.GetStackFromContext(ctx)
+			stack.Push(tui.ModelWithCmd{
+				Model:      views.NewSkillsRemoveView(scope),
+				Breadcrumb: "Remove Skills",
+			})
+			return nil
+		},
+	}
+
+	cmd.Flags().StringSlice("skill", nil, "Remove specific skills only (use --skill multiple times)")
+	cmd.Flags().String("tool", "", "Remove skills from a specific tool only (claude, codex, opencode, or cursor)")
+	cmd.Flags().Bool("all", false, "Remove all installed Render skills")
+	cmd.Flags().String("scope", "", "Remove skills from the specified scope (user or project)")
+	setFlagPlaceholder(cmd.Flags(), "skill", "SKILL")
+	setFlagPlaceholder(cmd.Flags(), "tool", "TOOL")
+	setFlagPlaceholder(cmd.Flags(), "scope", "SCOPE")
+	return cmd
 }
 
 func init() {
-	skillsCmd.AddCommand(skillsRemoveCmd)
-	skillsRemoveCmd.Flags().StringSlice("skill", nil, "Remove specific skills only (use --skill multiple times)")
-	skillsRemoveCmd.Flags().String("tool", "", "Remove skills from a specific tool only (claude, codex, opencode, or cursor)")
-	skillsRemoveCmd.Flags().Bool("all", false, "Remove all installed Render skills")
-	skillsRemoveCmd.Flags().String("scope", "", "Remove skills from the specified scope (user or project)")
-	setFlagPlaceholder(skillsRemoveCmd.Flags(), "skill", "SKILL")
-	setFlagPlaceholder(skillsRemoveCmd.Flags(), "tool", "TOOL")
-	setFlagPlaceholder(skillsRemoveCmd.Flags(), "scope", "SCOPE")
+	skillsCmd.AddCommand(newSkillsRemoveCmd())
 }
 
 // nonInteractiveSkillsRemove runs the remove flow without prompts.

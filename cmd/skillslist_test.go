@@ -27,6 +27,14 @@ func executeSkillsList(t *testing.T, loaded *skills.LoadedState, args ...string)
 
 func executeSkillsListWithLoader(t *testing.T, loadState func() (*skills.LoadedState, error), args ...string) (CommandResult, error) {
 	t.Helper()
+	return executeSkillsCommand(t, newSkillsListCmd(loadState), args...)
+}
+
+// executeSkillsCommand runs `render skills <sub> <args>` through the root
+// command without a TTY. sub is a fresh command, so flag values don't carry
+// over between tests.
+func executeSkillsCommand(t *testing.T, sub *cobra.Command, args ...string) (CommandResult, error) {
+	t.Helper()
 
 	deps := dependencies.New(nil)
 	deps.DetectRuntimeSignals = func() (command.RuntimeSignals, error) {
@@ -35,14 +43,14 @@ func executeSkillsListWithLoader(t *testing.T, loadState func() (*skills.LoadedS
 
 	root := newRootCmd()
 	skillsParent := &cobra.Command{Use: "skills"}
-	skillsParent.AddCommand(newSkillsListCmd(loadState))
+	skillsParent.AddCommand(sub)
 	root.AddCommand(skillsParent)
 	setupRootCmdPersistentRun(root, deps)
 
 	var stdout, stderr bytes.Buffer
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
-	root.SetArgs(append([]string{"skills", "list"}, args...))
+	root.SetArgs(append([]string{"skills", sub.Name()}, args...))
 
 	err := root.Execute()
 	return CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}, err
