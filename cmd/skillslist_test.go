@@ -2,8 +2,12 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -14,6 +18,7 @@ import (
 	"github.com/render-oss/cli/pkg/command"
 	"github.com/render-oss/cli/pkg/dependencies"
 	"github.com/render-oss/cli/pkg/skills"
+	"github.com/render-oss/cli/pkg/tui"
 )
 
 // executeSkillsList runs `render skills list <args>` through the root command
@@ -32,9 +37,24 @@ func executeSkillsListWithLoader(t *testing.T, loadState func() (*skills.LoadedS
 
 // executeSkillsCommand runs `render skills <sub> <args>` through the root
 // command without a TTY. sub is a fresh command, so flag values don't carry
-// over between tests.
+// over between tests. HOME is a temporary directory, so tool detection never
+// reads the real one. The skills state path is fixed when the package loads,
+// so a test that gets past a command's argument checks must supply the state,
+// as the list tests do.
 func executeSkillsCommand(t *testing.T, sub *cobra.Command, args ...string) (CommandResult, error) {
 	t.Helper()
+	skillsParent := &cobra.Command{Use: "skills"}
+	skillsParent.AddCommand(sub)
+	return executeSkillsArgs(t, skillsParent, append([]string{sub.Name()}, args...)...)
+}
+
+// executeSkillsArgs runs `render skills <args>`, with skillsParent as the
+// skills command, in the same way as executeSkillsCommand. A panic is returned
+// as an error, so it fails only the test that caused it.
+func executeSkillsArgs(t *testing.T, skillsParent *cobra.Command, args ...string) (result CommandResult, err error) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 
 	deps := dependencies.New(nil)
 	deps.DetectRuntimeSignals = func() (command.RuntimeSignals, error) {
@@ -42,18 +62,21 @@ func executeSkillsCommand(t *testing.T, sub *cobra.Command, args ...string) (Com
 	}
 
 	root := newRootCmd()
-	skillsParent := &cobra.Command{Use: "skills"}
-	skillsParent.AddCommand(sub)
 	root.AddCommand(skillsParent)
 	setupRootCmdPersistentRun(root, deps)
 
 	var stdout, stderr bytes.Buffer
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
-	root.SetArgs(append([]string{"skills", sub.Name()}, args...))
+	root.SetArgs(append([]string{"skills"}, args...))
 
-	err := root.Execute()
-	return CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}, err
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+		result = CommandResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	}()
+	return result, root.Execute()
 }
 
 // Regression test for https://github.com/render-oss/cli/issues/79: outside
@@ -127,6 +150,34 @@ func TestSkillsList_ScopeFilter(t *testing.T) {
 		assert.Equal(t, "render-monitor", got.Skills[0].Name)
 	})
 
+	t.Run("json reports the project skills folder", func(t *testing.T) {
+		repoRoot := newGitRepo(t)
+
+		result, err := executeSkillsList(t, skillsListTestState(), "--scope", "project", "-o", "json")
+		require.NoError(t, err)
+
+		var got skills.ListResult
+		require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+		assert.Equal(t, []skills.ListedTool{
+			{Name: "Claude Code", Detected: true, SkillsDir: filepath.Join(repoRoot, ".claude", "skills")},
+			{Name: "Cursor", Detected: false},
+		}, got.Tools)
+	})
+
+	t.Run("json outside a git repository omits the project skills folder", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+
+		result, err := executeSkillsList(t, skillsListTestState(), "--scope", "project", "-o", "json")
+		require.NoError(t, err)
+
+		var got skills.ListResult
+		require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+		assert.Equal(t, []skills.ListedTool{
+			{Name: "Claude Code", Detected: true},
+			{Name: "Cursor", Detected: false},
+		}, got.Tools)
+	})
+
 	t.Run("yaml", func(t *testing.T) {
 		result, err := executeSkillsList(t, skillsListTestState(), "--scope", "project", "-o", "yaml")
 		require.NoError(t, err)
@@ -163,15 +214,56 @@ func TestSkillsList_Warnings(t *testing.T) {
 	loaded := skillsListTestState()
 	loaded.Warnings = []string{"could not hash render-debug: permission denied"}
 
-	result, err := executeSkillsList(t, loaded, "-o", "json")
+	t.Run("text prints them to stderr", func(t *testing.T) {
+		result, err := executeSkillsList(t, loaded, "-o", "text")
+		require.NoError(t, err)
+
+		assert.Contains(t, result.Stderr, "Warning:")
+		assert.Contains(t, result.Stderr, "could not hash render-debug: permission denied")
+		assert.NotContains(t, result.Stdout, "could not hash")
+	})
+
+	t.Run("json carries them only in the output", func(t *testing.T) {
+		result, err := executeSkillsList(t, loaded, "-o", "json")
+		require.NoError(t, err)
+
+		assert.Empty(t, result.Stderr)
+		var got skills.ListResult
+		require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
+		assert.Equal(t, []string{"could not hash render-debug: permission denied"}, got.Warnings)
+	})
+}
+
+// In interactive mode the command still opens the list view.
+func TestSkillsList_InteractivePushesView(t *testing.T) {
+	interactive := command.Interactive
+	stack := tui.NewStack()
+	ctx := command.SetFormatInContext(context.Background(), &interactive)
+	ctx = tui.SetStackInContext(ctx, stack)
+
+	cmd := newSkillsListCmd(func() (*skills.LoadedState, error) {
+		t.Fatal("interactive mode should not load state in the command")
+		return nil, nil
+	})
+	cmd.SetArgs(nil)
+	require.NoError(t, cmd.ExecuteContext(ctx))
+
+	assert.False(t, stack.IsEmpty())
+}
+
+// newGitRepo makes the current directory a new git repository and returns its
+// root as git reports it.
+func newGitRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	require.NoError(t, exec.Command("git", "init", "-q").Run())
+	root, err := skills.GetRepoRoot()
 	require.NoError(t, err)
-
-	assert.Contains(t, result.Stderr, "Warning:")
-	assert.Contains(t, result.Stderr, "could not hash render-debug: permission denied")
-
-	var got skills.ListResult
-	require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got))
-	assert.Equal(t, []string{"could not hash render-debug: permission denied"}, got.Warnings)
+	return root
 }
 
 func TestSkillsList_LoadError(t *testing.T) {
