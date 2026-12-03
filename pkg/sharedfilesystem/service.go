@@ -24,3 +24,12 @@ func (s *Service) List(ctx context.Context) ([]*sharedfilesystemsclient.SharedFi
 	}
 	return s.repo.List(ctx, workspace)
 }
+
+// Idempotent create of a shared filesystem with the given name in the active workspace
+func (s *Service) Create(ctx context.Context, name string) (*sharedfilesystemsclient.SharedFilesystem, error) {
+	workspace, err := config.WorkspaceID()
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.Create(ctx, sharedfilesystemsclient.SharedFilesystemPOST{OwnerId: workspace, Name: name})
+}

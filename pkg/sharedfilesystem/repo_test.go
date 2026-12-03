@@ -56,3 +56,52 @@ func TestRepoList(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoCreate(t *testing.T) {
+	ownerID := testids.WorkspaceID("active")
+
+	tests := []struct {
+		name        string
+		seedRegion  string
+		failWith    int
+		wantID      string
+		wantCreated bool
+		wantErr     string
+	}{
+		{name: "creates a new filesystem", wantCreated: true},
+		{name: "returns the existing filesystem", seedRegion: "oregon", wantID: "sfs-existing000000000000"},
+		{name: "name in another region is an error", seedRegion: "frankfurt", wantErr: "different region"},
+		{name: "server error is an error", failWith: http.StatusInternalServerError, wantErr: "500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := renderapi.NewServer(t)
+			server.Owners.Add(renderapi.NewOwner(client.Owner{Id: ownerID}))
+			if tt.seedRegion != "" {
+				server.SharedFilesystems.Add(renderapi.NewSharedFilesystem(sharedfilesystemsclient.SharedFilesystem{
+					Id: "sfs-existing000000000000", OwnerId: ownerID, Name: "data", Region: tt.seedRegion,
+				}))
+			}
+			if tt.failWith != 0 {
+				server.SharedFilesystems.RespondWith(tt.failWith)
+			}
+			c, err := client.NewClientWithResponses(server.URL())
+			require.NoError(t, err)
+
+			got, err := sharedfilesystem.NewRepo(c).Create(context.Background(), sharedfilesystemsclient.SharedFilesystemPOST{OwnerId: ownerID, Name: "data"})
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "data", got.Name)
+			if tt.wantCreated {
+				assert.Len(t, server.SharedFilesystems.Instances, 1)
+				assert.Equal(t, server.SharedFilesystems.Only(t).Id, got.Id)
+				return
+			}
+			assert.Equal(t, tt.wantID, got.Id)
+		})
+	}
+}

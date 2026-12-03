@@ -18,7 +18,6 @@ import (
 	"github.com/render-oss/cli/pkg/client"
 	"github.com/render-oss/cli/pkg/client/oauth"
 	pgclient "github.com/render-oss/cli/pkg/client/postgres"
-	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 	"github.com/render-oss/cli/pkg/pointers"
 )
@@ -321,8 +320,7 @@ type Server struct {
 	WorkflowVersions   *WorkflowVersionResource
 	userErrorQueue     []int
 
-	// SharedFilesystems has no error injection; add it when a test needs it.
-	SharedFilesystems *Resource[*sharedfilesystemsclient.SharedFilesystem]
+	SharedFilesystems *SharedFilesystemResource
 }
 
 // ownerByID returns the Owner with the given ID from the seeded owners. The
@@ -446,7 +444,7 @@ func NewServer(t *testing.T) *Server {
 		Workflows:          &Resource[*wfclient.Workflow]{},
 		WorkflowVersions:   &WorkflowVersionResource{GetBodies: map[string][]json.RawMessage{}},
 	}
-	s.SharedFilesystems = &Resource[*sharedfilesystemsclient.SharedFilesystem]{}
+	s.SharedFilesystems = &SharedFilesystemResource{}
 
 	mux := http.NewServeMux()
 

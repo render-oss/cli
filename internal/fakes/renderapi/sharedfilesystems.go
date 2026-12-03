@@ -1,12 +1,32 @@
 package renderapi
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/render-oss/cli/pkg/client"
 	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 )
+
+type SharedFilesystemResource struct {
+	Resource[*sharedfilesystemsclient.SharedFilesystem]
+	errorQueue []int
+}
+
+func (r *SharedFilesystemResource) RespondWith(status int) {
+	r.errorQueue = append(r.errorQueue, status)
+}
+
+func (r *SharedFilesystemResource) nextError() (int, bool) {
+	if len(r.errorQueue) == 0 {
+		return 0, false
+	}
+	status := r.errorQueue[0]
+	r.errorQueue = r.errorQueue[1:]
+	return status, true
+}
 
 // NewSharedFilesystem returns a SharedFilesystem with defaults for any
 // zero-value fields.
@@ -26,8 +46,8 @@ func NewSharedFilesystem(fs sharedfilesystemsclient.SharedFilesystem) *sharedfil
 	return &fs
 }
 
-// registerSharedFilesystemRoutes wires GET /shared-filesystems, which returns
-// the filesystems for exactly one ownerId.
+// registerSharedFilesystemRoutes wires GET and POST /shared-filesystem, mirroring the API
+// responses from both
 func registerSharedFilesystemRoutes(mux *http.ServeMux, s *Server, record func(*http.Request)) {
 	mux.HandleFunc("GET /shared-filesystems", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
@@ -49,5 +69,43 @@ func registerSharedFilesystemRoutes(mux *http.ServeMux, s *Server, record func(*
 			}
 		}
 		writeJSON(w, http.StatusOK, result)
+	})
+
+	mux.HandleFunc("POST /shared-filesystems", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if status, hasError := s.SharedFilesystems.nextError(); hasError {
+			w.WriteHeader(status)
+			return
+		}
+		var body sharedfilesystemsclient.SharedFilesystemPOST
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid body", "")
+			return
+		}
+		if body.Name == "" {
+			writeAPIError(w, http.StatusBadRequest, "name is required", "")
+			return
+		}
+		if _, ok := s.ownerByID(body.OwnerId); !ok {
+			writeAPIError(w, http.StatusNotFound, "owner not found", "")
+			return
+		}
+		for _, fs := range s.SharedFilesystems.Instances {
+			if fs.OwnerId != body.OwnerId || fs.Name != body.Name {
+				continue
+			}
+			if fs.Region != "oregon" {
+				writeAPIError(w, http.StatusConflict, "shared filesystem exists in a different region", "")
+				return
+			}
+			writeJSON(w, http.StatusOK, *fs)
+			return
+		}
+		fs := s.SharedFilesystems.Add(NewSharedFilesystem(sharedfilesystemsclient.SharedFilesystem{
+			Id:      fmt.Sprintf("sfs-fake%016d", len(s.SharedFilesystems.Instances)+1),
+			OwnerId: body.OwnerId,
+			Name:    body.Name,
+		}))
+		writeJSON(w, http.StatusCreated, *fs)
 	})
 }

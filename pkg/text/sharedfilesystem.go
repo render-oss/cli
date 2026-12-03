@@ -1,6 +1,10 @@
 package text
 
 import (
+	"fmt"
+	"strings"
+	"time"
+
 	"github.com/jedib0t/go-pretty/table"
 
 	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
@@ -19,4 +23,14 @@ func SharedFilesystemTable(filesystems []*sharedfilesystemsclient.SharedFilesyst
 		})
 	}
 	return FormatString(t.Render())
+}
+
+func SharedFilesystemDetail(fs *sharedfilesystemsclient.SharedFilesystem) string {
+	lines := []string{
+		fmt.Sprintf("ID:      %s", fs.Id),
+		fmt.Sprintf("Name:    %s", fs.Name),
+		fmt.Sprintf("Region:  %s", fs.Region),
+		fmt.Sprintf("Created: %s", fs.CreatedAt.UTC().Format(time.RFC3339)),
+	}
+	return FormatString(strings.Join(lines, "\n"))
 }
