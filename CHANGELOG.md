@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.41.0] - 2026-12-03
+
+### Added
+
+- Alpha: `render shared-filesystems create` (alias `render sfs create`) to create a shared filesystem by name. Running it again with the same name doesn't create a duplicate
+- `--manifest` on `render workflows versions release` to wait for the release, then print its source commit and registered flows
+
+### Changed
+
+- `render sandboxes create --idle-timeout` now accepts 60 through 86400 seconds (was 300 through 86400)
+
+### Fixed
+
+- `render workflows versions release --wait` now waits for the version the release created, instead of possibly returning a ready version from a different release or workflow
+- A workflow release now fails if it resolves a different commit than the full SHA passed to `--commit`
+
 ## [2.40.0] - 2026-11-30
 
 ### Added
