@@ -51,10 +51,16 @@ Use --scope to remove from a specific scope (user or project).`,
 				return nonInteractiveSkillsRemove(cmd, skillFilter, toolFilter, removeAll, scope)
 			}
 
+			// Choosing skills needs the interactive prompt, so outside
+			// interactive mode one of the flags is required.
+			ctx := cmd.Context()
+			if format := command.GetFormatFromContext(ctx); format != nil && !format.Interactive() {
+				return fmt.Errorf("--all or --skill is required in non-interactive mode")
+			}
+
 			// Interactive path: push TUI view onto the stack.
 			// We push directly (not via AddToStackFunc) because skills are
 			// purely local — there's no CLI command string to copy.
-			ctx := cmd.Context()
 			stack := tui.GetStackFromContext(ctx)
 			stack.Push(tui.ModelWithCmd{
 				Model:      views.NewSkillsRemoveView(scope),
