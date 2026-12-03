@@ -22,6 +22,12 @@ const (
 	repoHTTPS = "https://github.com/render-oss/skills.git"
 )
 
+// Cursor is now Grok Build; saved names and --tool cursor still match it.
+const (
+	cursorName    = "Cursor"
+	grokBuildName = "Grok Build"
+)
+
 // Tool represents an AI coding tool that supports skills.
 type Tool struct {
 	Name      string
@@ -43,6 +49,8 @@ func DetectTools() ([]Tool, error) {
 // detectTools implements DetectTools for the given home directory. lookPath
 // finds an installed command, as exec.LookPath does.
 func detectTools(home string, lookPath func(file string) (string, error)) []Tool {
+	cursorToolName, cursorDir := cursorTool(home, lookPath)
+
 	candidates := []struct {
 		name      string
 		parentDir string
@@ -65,7 +73,7 @@ func detectTools(home string, lookPath func(file string) (string, error)) []Tool
 		{"Command Code", filepath.Join(home, ".commandcode"), filepath.Join(home, ".commandcode", "skills")},
 		{"Continue", filepath.Join(home, ".continue"), filepath.Join(home, ".continue", "skills")},
 		{"Crush", filepath.Join(home, ".config", "crush"), filepath.Join(home, ".config", "crush", "skills")},
-		{"Cursor", filepath.Join(home, ".cursor"), filepath.Join(home, ".cursor", "skills")},
+		{cursorToolName, cursorDir, filepath.Join(cursorDir, "skills")},
 		{"Droid", filepath.Join(home, ".factory"), filepath.Join(home, ".factory", "skills")},
 		{"Gemini CLI", filepath.Join(home, ".gemini"), filepath.Join(home, ".gemini", "skills")},
 		{"GitHub Copilot", filepath.Join(home, ".copilot"), filepath.Join(home, ".copilot", "skills")},
@@ -113,17 +121,64 @@ func detectTools(home string, lookPath func(file string) (string, error)) []Tool
 	return tools
 }
 
+// cursorTool returns the name and config directory of Cursor, which is now
+// Grok Build. The Grok Build desktop app keeps its files in ~/.cursor and
+// installs a grok-build command; without that command, Cursor is detected as
+// before, even if ~/.grok exists: the Grok CLI reads ~/.cursor/skills by
+// default, and other tools also use ~/.grok. Only without ~/.cursor does Grok
+// Build use ~/.grok, the Grok CLI's own directory.
+func cursorTool(home string, lookPath func(file string) (string, error)) (name, parentDir string) {
+	cursorDir := filepath.Join(home, ".cursor")
+	grokDir := filepath.Join(home, ".grok")
+	if !dirExists(cursorDir) && dirExists(grokDir) {
+		return grokBuildName, grokDir
+	}
+	if _, err := lookPath("grok-build"); err == nil {
+		return grokBuildName, cursorDir
+	}
+	return cursorName, cursorDir
+}
+
 // FilterTools returns only the tools whose names contain the given filter
 // string (case-insensitive). Useful for the --tool flag.
 func FilterTools(tools []Tool, filter string) []Tool {
 	filter = strings.ToLower(filter)
 	var filtered []Tool
 	for _, t := range tools {
-		if strings.Contains(strings.ToLower(t.Name), filter) {
+		if matchesTool(t, filter) {
 			filtered = append(filtered, t)
 		}
 	}
 	return filtered
+}
+
+// matchesTool reports whether filter (lowercase) is part of the tool's name;
+// Grok Build also matches as Cursor.
+func matchesTool(t Tool, filter string) bool {
+	if strings.Contains(strings.ToLower(t.Name), filter) {
+		return true
+	}
+	return t.Name == grokBuildName && strings.Contains(strings.ToLower(cursorName), filter)
+}
+
+// LookupTool returns the tool with the given name. A tool name saved as Cursor
+// finds Grok Build, and the other way around.
+func LookupTool(tools []Tool, name string) (Tool, bool) {
+	for _, t := range tools {
+		if savedToolName(t.Name) == savedToolName(name) {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+// savedToolName returns the name to compare saved tool names by, treating
+// Grok Build as Cursor.
+func savedToolName(name string) string {
+	if name == grokBuildName {
+		return cursorName
+	}
+	return name
 }
 
 // CloneSkillsRepo performs a shallow clone of the render-oss/skills repo into

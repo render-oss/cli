@@ -23,7 +23,7 @@ var skillsInstallCmd = &cobra.Command{
 	Short: "Install Render skills to AI coding tools",
 	Long: `Install Render agent skills from https://github.com/render-oss/skills to detected AI coding tools.
 
-Supported tools: Claude Code, Codex, OpenCode, Cursor.
+Supported tools: Claude Code, Codex, OpenCode, Cursor (now Grok Build).
 
 Skills can be installed at two scopes:
   - user:    Install to ~/.{tool}/skills/ (default, current user only)
@@ -43,7 +43,7 @@ By default an interactive prompt lets you pick scope, tools, and skills. Use --s
 
 func init() {
 	skillsCmd.AddCommand(skillsInstallCmd)
-	skillsInstallCmd.Flags().String("tool", "", "Install skills to a specific tool only (claude, codex, opencode, or cursor)")
+	skillsInstallCmd.Flags().String("tool", "", "Install skills to a specific tool only (claude, codex, opencode, cursor, or grok)")
 	skillsInstallCmd.Flags().StringSlice("skill", nil, "Install specific skills only (use --skill multiple times)")
 	skillsInstallCmd.Flags().Bool("dry-run", false, "Show what would be installed without making changes")
 	skillsInstallCmd.Flags().String("scope", "", "Set installation scope to user or project (defaults to user)")
