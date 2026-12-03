@@ -76,11 +76,7 @@ func init() {
 				Scope:       scope,
 			})
 		}, func(r *skills.InstallResult) string {
-			action := "Installed"
-			if r.DryRun {
-				action = "Would install"
-			}
-			return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
+			return formatInstallResult(r, scope)
 		}); err != nil {
 			return err
 		} else if nonInteractive {
@@ -107,4 +103,13 @@ func interactiveSkillsInstall(cmd *cobra.Command, input SkillsInstallInput, scop
 		}),
 		Breadcrumb: "Install Skills",
 	})
+}
+
+// formatInstallResult describes an install for text output.
+func formatInstallResult(r *skills.InstallResult, scope skills.Scope) string {
+	action := "Installed"
+	if r.DryRun {
+		action = "Would install"
+	}
+	return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
 }

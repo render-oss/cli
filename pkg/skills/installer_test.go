@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -237,6 +238,36 @@ func TestDetectToolsCursorAndGrokBuild(t *testing.T) {
 				return
 			}
 			want := Tool{Name: tt.wantName, SkillsDir: filepath.Join(home, filepath.FromSlash(tt.wantDir))}
+			assert.Equal(t, []Tool{want}, got)
+		})
+	}
+}
+
+// Skills installed while only the Grok CLI was present stay in ~/.grok/skills
+// after ~/.cursor appears, with or without the grok-build command.
+func TestDetectToolsGrokBuildKeepsGrokSkills(t *testing.T) {
+	for _, grokBuildCmd := range []bool{true, false} {
+		t.Run(fmt.Sprintf("grok-build command %t", grokBuildCmd), func(t *testing.T) {
+			home := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(home, ".cursor"), 0o755))
+			skillMD := filepath.Join(home, ".grok", "skills", "render-deploy", "SKILL.md")
+			require.NoError(t, os.MkdirAll(filepath.Dir(skillMD), 0o755))
+			require.NoError(t, os.WriteFile(skillMD, []byte("---\nname: render-deploy\n---\n"), 0o644))
+			lookPath := func(file string) (string, error) {
+				if grokBuildCmd && file == "grok-build" {
+					return filepath.Join("/usr/bin", file), nil
+				}
+				return "", exec.ErrNotFound
+			}
+
+			var got []Tool
+			for _, tool := range detectTools(home, lookPath) {
+				if tool.Name == "Cursor" || tool.Name == "Grok Build" {
+					got = append(got, tool)
+				}
+			}
+
+			want := Tool{Name: "Grok Build", SkillsDir: filepath.Join(home, ".grok", "skills")}
 			assert.Equal(t, []Tool{want}, got)
 		})
 	}
