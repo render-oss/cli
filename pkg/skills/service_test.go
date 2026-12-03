@@ -49,3 +49,17 @@ func TestSaveInstallStateReplacesCursorWithGrokBuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"Claude Code", "Grok Build"}, loaded.Tools)
 }
+
+func TestScopedTools(t *testing.T) {
+	repoRoot := t.TempDir()
+	tools := []Tool{
+		{Name: "Claude Code", SkillsDir: "/home/me/.claude/skills"},
+		{Name: "Grok Build", SkillsDir: "/home/me/.cursor/skills"},
+	}
+
+	assert.Equal(t, tools, ScopedTools(tools, ScopeUser, repoRoot))
+	assert.Equal(t, []Tool{
+		{Name: "Claude Code", SkillsDir: filepath.Join(repoRoot, ".claude", "skills")},
+		{Name: "Grok Build", SkillsDir: filepath.Join(repoRoot, ".grok", "skills")},
+	}, ScopedTools(tools, ScopeProject, repoRoot))
+}

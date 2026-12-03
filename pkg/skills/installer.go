@@ -123,20 +123,36 @@ func detectTools(home string, lookPath func(file string) (string, error)) []Tool
 
 // cursorTool returns the name and config directory of Cursor, which is now
 // Grok Build. The Grok Build desktop app keeps its files in ~/.cursor and
-// installs a grok-build command; without that command, Cursor is detected as
-// before, even if ~/.grok exists: the Grok CLI reads ~/.cursor/skills by
-// default, and other tools also use ~/.grok. Only without ~/.cursor does Grok
-// Build use ~/.grok, the Grok CLI's own directory.
+// installs a grok-build command; without that command, ~/.cursor is still
+// detected as Cursor, even if ~/.grok exists: the Grok CLI reads
+// ~/.cursor/skills by default, and other tools also use ~/.grok. Render skills
+// already in ~/.grok/skills keep Grok Build there either way.
 func cursorTool(home string, lookPath func(file string) (string, error)) (name, parentDir string) {
 	cursorDir := filepath.Join(home, ".cursor")
-	grokDir := filepath.Join(home, ".grok")
-	if !dirExists(cursorDir) && dirExists(grokDir) {
-		return grokBuildName, grokDir
+	_, err := lookPath("grok-build")
+	if err != nil && !hasRenderSkills(filepath.Join(home, ".grok", "skills")) && dirExists(cursorDir) {
+		return cursorName, cursorDir
 	}
-	if _, err := lookPath("grok-build"); err == nil {
-		return grokBuildName, cursorDir
+	return grokBuildName, grokBuildDir(home)
+}
+
+// grokBuildDir returns the directory Grok Build's skills go in under root, a
+// home directory or repository root. Grok Build reads skills from both .cursor
+// and .grok, its CLI's own directory. Where root already has .cursor, it stays
+// in use, unless Render skills are already in .grok/skills, so installed
+// skills are neither left behind nor copied a second time.
+func grokBuildDir(root string) string {
+	cursorDir := filepath.Join(root, ".cursor")
+	grokDir := filepath.Join(root, ".grok")
+	if dirExists(cursorDir) && !hasRenderSkills(filepath.Join(grokDir, "skills")) {
+		return cursorDir
 	}
-	return cursorName, cursorDir
+	return grokDir
+}
+
+// hasRenderSkills reports whether skillsDir holds any installed Render skills.
+func hasRenderSkills(skillsDir string) bool {
+	return len(DetectInstalledSkills(skillsDir)) > 0
 }
 
 // FilterTools returns only the tools whose names contain the given filter

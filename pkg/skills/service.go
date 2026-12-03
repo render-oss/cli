@@ -129,9 +129,11 @@ func Install(input InstallInput) (*InstallResult, error) {
 		selectedSkills = available
 	}
 
+	scopedTools := ScopedTools(selectedTools, scope, repoRoot)
+
 	result := &InstallResult{
 		Skills: selectedSkills,
-		Tools:  selectedTools,
+		Tools:  scopedTools,
 		DryRun: input.DryRun,
 	}
 
@@ -145,9 +147,8 @@ func Install(input InstallInput) (*InstallResult, error) {
 	var installErrors []string
 	successCount := 0
 
-	for _, t := range selectedTools {
-		// Get the appropriate skills directory based on scope
-		skillsDir := GetScopedSkillsDir(t, scope, repoRoot)
+	for _, t := range scopedTools {
+		skillsDir := t.SkillsDir
 
 		// For project scope, ensure the directory exists
 		if scope == ScopeProject {
@@ -317,9 +318,9 @@ func ExecuteInstallWithScope(tools []Tool, skillNames []string, tmpDir string, s
 	var installErrors []string
 	successCount := 0
 
-	for _, t := range tools {
-		// Get the appropriate skills directory based on scope
-		skillsDir := GetScopedSkillsDir(t, scope, repoRoot)
+	scopedTools := ScopedTools(tools, scope, repoRoot)
+	for _, t := range scopedTools {
+		skillsDir := t.SkillsDir
 
 		// For project scope, ensure the directory exists
 		if scope == ScopeProject {
@@ -347,9 +348,18 @@ func ExecuteInstallWithScope(tools []Tool, skillNames []string, tmpDir string, s
 
 	return &InstallResult{
 		Skills: lastInstalled,
-		Tools:  tools,
+		Tools:  scopedTools,
 		DryRun: false,
 	}, nil
+}
+
+// ScopedTools returns the tools with each skills directory set for scope.
+func ScopedTools(tools []Tool, scope Scope, repoRoot string) []Tool {
+	scoped := make([]Tool, len(tools))
+	for i, t := range tools {
+		scoped[i] = Tool{Name: t.Name, SkillsDir: GetScopedSkillsDir(t, scope, repoRoot)}
+	}
+	return scoped
 }
 
 // ── State Loading ────────────────────────────────────────────────────────────

@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/spf13/cobra"
 
 	"github.com/render-oss/cli/pkg/command"
@@ -105,11 +108,31 @@ func interactiveSkillsInstall(cmd *cobra.Command, input SkillsInstallInput, scop
 	})
 }
 
-// formatInstallResult describes an install for text output.
+// formatInstallResult describes an install for text output. With one tool it
+// names the skills directory: relative to the current directory for project
+// scope, and with ~ for the home directory otherwise.
 func formatInstallResult(r *skills.InstallResult, scope skills.Scope) string {
 	action := "Installed"
 	if r.DryRun {
 		action = "Would install"
 	}
-	return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
+	if len(r.Tools) != 1 {
+		return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
+	}
+
+	dir := r.Tools[0].SkillsDir
+	if scope == skills.ScopeProject {
+		if wd, err := os.Getwd(); err == nil {
+			// The repository root comes from git with symlinks resolved.
+			if resolved, err := filepath.EvalSymlinks(wd); err == nil {
+				wd = resolved
+			}
+			if rel, err := filepath.Rel(wd, dir); err == nil {
+				dir = rel
+			}
+		}
+	} else {
+		dir = skills.ShortenPath(dir)
+	}
+	return text.FormatStringF("%s %d skill(s) to %s", action, len(r.Skills), dir)
 }

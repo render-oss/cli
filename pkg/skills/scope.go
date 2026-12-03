@@ -76,7 +76,7 @@ var knownTools = map[string]ToolConfig{
 	"Gemini CLI":                  {Name: "Gemini CLI", ParentDir: ".gemini"},
 	"GitHub Copilot":              {Name: "GitHub Copilot", ParentDir: ".copilot"},
 	"Goose":                       {Name: "Goose", ParentDir: ".config/goose"},
-	"Grok Build":                  {Name: "Grok Build", ParentDir: ".cursor"},
+	"Grok Build":                  {Name: "Grok Build", ParentDir: ".grok"},
 	"iFlow CLI":                   {Name: "iFlow CLI", ParentDir: ".iflow"},
 	"Junie":                       {Name: "Junie", ParentDir: ".junie"},
 	"Kilo Code":                   {Name: "Kilo Code", ParentDir: ".kilocode"},
@@ -111,6 +111,10 @@ func GetToolConfig(toolName string) (ToolConfig, bool) {
 func GetScopedSkillsDir(tool Tool, scope Scope, repoRoot string) string {
 	if scope == ScopeUser {
 		return tool.SkillsDir
+	}
+
+	if tool.Name == grokBuildName {
+		return filepath.Join(grokBuildDir(repoRoot), "skills")
 	}
 
 	// For project scope, compute the path from the tool name
