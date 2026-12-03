@@ -2,6 +2,7 @@ package skills
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -181,6 +182,64 @@ func TestFilterTools(t *testing.T) {
 		result := FilterTools(tools, "vscode")
 		assert.Empty(t, result)
 	})
+
+	t.Run("cursor and grok match Grok Build", func(t *testing.T) {
+		tools := []Tool{
+			{Name: "Claude Code", SkillsDir: "/a"},
+			{Name: "Grok Build", SkillsDir: "/b"},
+		}
+		for _, filter := range []string{"cursor", "grok"} {
+			result := FilterTools(tools, filter)
+			require.Len(t, result, 1, filter)
+			assert.Equal(t, "Grok Build", result[0].Name, filter)
+		}
+	})
+}
+
+func TestDetectToolsCursorAndGrokBuild(t *testing.T) {
+	tests := []struct {
+		name         string
+		dirs         []string // directories to create in the home directory
+		grokBuildCmd bool     // whether the grok-build command is installed
+		wantName     string   // empty when neither Cursor nor Grok Build is detected
+		wantDir      string   // skills directory, relative to home
+	}{
+		{"Cursor without Grok Build is unchanged", []string{".cursor"}, false, "Cursor", ".cursor/skills"},
+		{"Cursor with the Grok CLI is unchanged", []string{".cursor", ".grok"}, false, "Cursor", ".cursor/skills"},
+		{"grok-build command renames Cursor", []string{".cursor"}, true, "Grok Build", ".cursor/skills"},
+		{"grok-build command and the Grok CLI", []string{".cursor", ".grok"}, true, "Grok Build", ".cursor/skills"},
+		{"Grok CLI without Cursor", []string{".grok"}, false, "Grok Build", ".grok/skills"},
+		{"grok-build command alone", nil, true, "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, dir := range tt.dirs {
+				require.NoError(t, os.MkdirAll(filepath.Join(home, dir), 0o755))
+			}
+			lookPath := func(file string) (string, error) {
+				if tt.grokBuildCmd && file == "grok-build" {
+					return filepath.Join("/usr/bin", file), nil
+				}
+				return "", exec.ErrNotFound
+			}
+
+			var got []Tool
+			for _, tool := range detectTools(home, lookPath) {
+				if tool.Name == "Cursor" || tool.Name == "Grok Build" {
+					got = append(got, tool)
+				}
+			}
+
+			if tt.wantName == "" {
+				assert.Empty(t, got)
+				return
+			}
+			want := Tool{Name: tt.wantName, SkillsDir: filepath.Join(home, filepath.FromSlash(tt.wantDir))}
+			assert.Equal(t, []Tool{want}, got)
+		})
+	}
 }
 
 func TestRemoveSkills(t *testing.T) {

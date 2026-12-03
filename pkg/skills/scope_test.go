@@ -62,6 +62,7 @@ func TestGetToolConfig(t *testing.T) {
 	}{
 		{"Claude Code exists", "Claude Code", true},
 		{"Cursor exists", "Cursor", true},
+		{"Grok Build exists", "Grok Build", true},
 		{"Unknown tool", "Unknown Tool", false},
 	}
 
@@ -93,5 +94,13 @@ func TestGetScopedSkillsDir(t *testing.T) {
 	expected := filepath.Join(repoRoot, ".claude", "skills")
 	if projectDir != expected {
 		t.Errorf("GetScopedSkillsDir(project) = %q, want %q", projectDir, expected)
+	}
+
+	// Grok Build's project skills stay in .cursor/skills, wherever its user skills are
+	grokBuild := Tool{Name: "Grok Build", SkillsDir: "/home/user/.grok/skills"}
+	projectDir = GetScopedSkillsDir(grokBuild, ScopeProject, repoRoot)
+	expected = filepath.Join(repoRoot, ".cursor", "skills")
+	if projectDir != expected {
+		t.Errorf("GetScopedSkillsDir(Grok Build, project) = %q, want %q", projectDir, expected)
 	}
 }

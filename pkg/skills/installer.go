@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -36,6 +37,12 @@ func DetectTools() ([]Tool, error) {
 		return nil, fmt.Errorf("failed to determine home directory: %w", err)
 	}
 
+	return detectTools(home, exec.LookPath), nil
+}
+
+// detectTools implements DetectTools for the given home directory. lookPath
+// finds an installed command, as exec.LookPath does.
+func detectTools(home string, lookPath func(file string) (string, error)) []Tool {
 	candidates := []struct {
 		name      string
 		parentDir string
@@ -103,7 +110,7 @@ func DetectTools() ([]Tool, error) {
 		})
 	}
 
-	return tools, nil
+	return tools
 }
 
 // FilterTools returns only the tools whose names contain the given filter
