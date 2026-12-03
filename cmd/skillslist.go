@@ -53,13 +53,21 @@ Use --scope to filter by installation scope (user or project).`,
 			if err != nil {
 				return nil, err
 			}
-			// JSON and YAML also carry the warnings, but print them to stderr
-			// too so text output shows them without mixing them into the tables.
-			warning := style.Status.Foreground(style.ColorWarning).Render("Warning:")
-			for _, w := range loaded.Warnings {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", warning, w)
+			// JSON and YAML carry the warnings in the output. Text prints them
+			// to stderr so they don't mix into the tables.
+			if format := command.GetFormatFromContext(cmd.Context()); format != nil && *format == command.TEXT {
+				warning := style.Status.Foreground(style.ColorWarning).Render("Warning:")
+				for _, w := range loaded.Warnings {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", warning, w)
+				}
 			}
-			return skills.NewListResult(loaded, scope), nil
+			// Project skills are listed for the current repository; outside
+			// one, their folders are unknown.
+			var repoRoot string
+			if scope == skills.ScopeProject {
+				repoRoot, _ = skills.GetRepoRoot()
+			}
+			return skills.NewListResult(loaded, scope, repoRoot), nil
 		}, text.SkillTables); err != nil {
 			return err
 		} else if nonInteractive {

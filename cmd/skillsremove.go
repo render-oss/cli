@@ -54,7 +54,7 @@ Use --scope to remove from a specific scope (user or project).`,
 			// Choosing skills needs the interactive prompt, so outside
 			// interactive mode one of the flags is required.
 			ctx := cmd.Context()
-			if format := command.GetFormatFromContext(ctx); format != nil && !format.Interactive() {
+			if !command.IsInteractive(ctx) {
 				return fmt.Errorf("--all or --skill is required in non-interactive mode")
 			}
 

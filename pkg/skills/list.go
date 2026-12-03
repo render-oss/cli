@@ -25,7 +25,9 @@ type ListedTool struct {
 
 // NewListResult builds the list of installed skills and their tools from
 // loaded state. A non-empty scope keeps only the skills installed at that scope.
-func NewListResult(loaded *LoadedState, scope Scope) *ListResult {
+// For project scope, each tool's skills folder is in repoRoot, and is left out
+// when repoRoot is empty.
+func NewListResult(loaded *LoadedState, scope Scope, repoRoot string) *ListResult {
 	result := &ListResult{
 		Skills:      []ListedSkill{},
 		Tools:       []ListedTool{},
@@ -51,10 +53,17 @@ func NewListResult(loaded *LoadedState, scope Scope) *ListResult {
 	}
 	for _, name := range loaded.State.Tools {
 		t, ok := detected[name]
+		skillsDir := t.SkillsDir
+		if ok && scope == ScopeProject {
+			skillsDir = ""
+			if repoRoot != "" {
+				skillsDir = GetScopedSkillsDir(t, scope, repoRoot)
+			}
+		}
 		result.Tools = append(result.Tools, ListedTool{
 			Name:      name,
 			Detected:  ok,
-			SkillsDir: t.SkillsDir,
+			SkillsDir: skillsDir,
 		})
 	}
 

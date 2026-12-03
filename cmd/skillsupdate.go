@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
+	"github.com/render-oss/cli/pkg/command"
 	"github.com/render-oss/cli/pkg/skills"
 	"github.com/render-oss/cli/pkg/tui"
 	"github.com/render-oss/cli/pkg/tui/views"
@@ -27,6 +30,10 @@ Use --scope to update skills at a specific scope (user or project).`,
   render skills update --scope project`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !command.IsInteractive(cmd.Context()) {
+				return fmt.Errorf("`%s` can only be used in interactive mode", cmd.CommandPath())
+			}
+
 			force, _ := cmd.Flags().GetBool("force")
 			scopeFilter, _ := cmd.Flags().GetString("scope")
 
