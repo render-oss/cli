@@ -35,19 +35,34 @@ func TestIntersectToolsByState(t *testing.T) {
 	})
 }
 
-func TestSaveInstallStateReplacesCursorWithGrokBuild(t *testing.T) {
-	dir := t.TempDir()
-	origPath := defaultStatePath
-	defaultStatePath = filepath.Join(dir, "skills.yaml")
-	t.Cleanup(func() { defaultStatePath = origPath })
+// Grok Build is saved under the name Cursor, so older versions of the CLI
+// still find it, and the saved name doesn't depend on PATH.
+func TestSaveInstallStateSavesGrokBuildAsCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing []string
+		want     []string
+	}{
+		{"no state", nil, []string{"Cursor"}},
+		{"saved as Cursor", []string{"Claude Code", "Cursor"}, []string{"Claude Code", "Cursor"}},
+		{"saved as Grok Build", []string{"Grok Build"}, []string{"Cursor"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			origPath := defaultStatePath
+			defaultStatePath = filepath.Join(dir, "skills.yaml")
+			t.Cleanup(func() { defaultStatePath = origPath })
+			if tc.existing != nil {
+				require.NoError(t, (&SkillsState{Tools: tc.existing}).Save())
+			}
 
-	require.NoError(t, (&SkillsState{Tools: []string{"Claude Code", "Cursor"}}).Save())
+			SaveInstallStateWithScope(nil, []Tool{{Name: "Grok Build", SkillsDir: "/b"}}, dir, ScopeUser)
 
-	SaveInstallStateWithScope(nil, []Tool{{Name: "Grok Build", SkillsDir: "/b"}}, dir, ScopeUser)
-
-	loaded, err := LoadState()
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"Claude Code", "Grok Build"}, loaded.Tools)
+			loaded, err := LoadState()
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.want, loaded.Tools)
+		})
+	}
 }
 
 func TestScopedTools(t *testing.T) {
