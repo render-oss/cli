@@ -8,19 +8,27 @@ import (
 	"github.com/render-oss/cli/pkg/tui/views"
 )
 
-var skillsListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List installed Render skills and detected tools",
-	Long: `List installed Render skills and the AI tools they've been installed in. This reads from local state only, so the command doesn't require network access.
+// newSkillsListCmd builds `render skills list`. loadState reads the local
+// skills state, so tests can supply it without touching the home directory.
+func newSkillsListCmd(loadState func() (*skills.LoadedState, error)) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List installed Render skills and detected tools",
+		Long: `List installed Render skills and the AI tools they've been installed in. This reads from local state only, so the command doesn't require network access.
 
 Use --scope to filter by installation scope (user or project).`,
-	Example: `  # List all installed skills
+		Example: `  # List all installed skills
   render skills list
 
   # List project-scoped skills only
   render skills list --scope project`,
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
+		SilenceUsage: true,
+	}
+
+	cmd.Flags().String("scope", "", "Filter skills by installation scope (user or project)")
+	setFlagPlaceholder(cmd.Flags(), "scope", "SCOPE")
+
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		scopeFilter, _ := cmd.Flags().GetString("scope")
 
 		var scope skills.Scope
@@ -42,11 +50,11 @@ Use --scope to filter by installation scope (user or project).`,
 			Breadcrumb: "List Skills",
 		})
 		return nil
-	},
+	}
+
+	return cmd
 }
 
 func init() {
-	skillsCmd.AddCommand(skillsListCmd)
-	skillsListCmd.Flags().String("scope", "", "Filter skills by installation scope (user or project)")
-	setFlagPlaceholder(skillsListCmd.Flags(), "scope", "SCOPE")
+	skillsCmd.AddCommand(newSkillsListCmd(skills.LoadOrRebuildState))
 }
