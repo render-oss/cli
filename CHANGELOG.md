@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.41.1] - 2026-12-03
+
+### Fixed
+
+- `render workflows dev` now validates request hosts and origins to block DNS rebinding and cross-origin browser access to the local workflow API
+
 ## [2.41.0] - 2026-12-03
 
 ### Added
