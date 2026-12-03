@@ -77,7 +77,8 @@ func Start(handler *ServerHandler, port int) (*http.Server, error) {
 	}
 
 	server := &http.Server{
-		Handler:     mux,
+		Addr:        listener.Addr().String(),
+		Handler:     localRequestsOnly(mux, listener.Addr().(*net.TCPAddr).Port),
 		ReadTimeout: 5 * time.Second,
 	}
 
