@@ -28,6 +28,7 @@ import (
 	externalRef15 "github.com/render-oss/cli/pkg/client/notifications"
 	externalRef16 "github.com/render-oss/cli/pkg/client/postgres"
 	externalRef17 "github.com/render-oss/cli/pkg/client/sandboxes"
+	externalRef18 "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 	externalRef19 "github.com/render-oss/cli/pkg/client/storage"
 	externalRef20 "github.com/render-oss/cli/pkg/client/webhooks"
 	externalRef21 "github.com/render-oss/cli/pkg/client/workflows"
@@ -5417,6 +5418,12 @@ type RetrieveSandboxExecutionParams struct {
 	OwnerId *externalRef17.OwnerId `form:"ownerId,omitempty" json:"ownerId,omitempty"`
 }
 
+// StopSandboxExecutionParams defines parameters for StopSandboxExecution.
+type StopSandboxExecutionParams struct {
+	// OwnerId The ID of the workspace the sandbox belongs to. If provided, it must match the sandbox's workspace. If omitted, Render determines the workspace from the sandbox ID.
+	OwnerId *externalRef17.OwnerId `form:"ownerId,omitempty" json:"ownerId,omitempty"`
+}
+
 // ConnectSandboxFilesParams defines parameters for ConnectSandboxFiles.
 type ConnectSandboxFilesParams struct {
 	// OwnerId The ID of the workspace the sandbox belongs to. If provided, it must match the sandbox's workspace. If omitted, Render determines the workspace from the sandbox ID.
@@ -6141,6 +6148,9 @@ type UpdateSecretFilesForServiceJSONRequestBody = UpdateSecretFilesForServiceJSO
 
 // AddOrUpdateSecretFileJSONRequestBody defines body for AddOrUpdateSecretFile for application/json ContentType.
 type AddOrUpdateSecretFileJSONRequestBody AddOrUpdateSecretFileJSONBody
+
+// CreateSharedFilesystemJSONRequestBody defines body for CreateSharedFilesystem for application/json ContentType.
+type CreateSharedFilesystemJSONRequestBody = externalRef18.SharedFilesystemPOST
 
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = externalRef21.RunTask

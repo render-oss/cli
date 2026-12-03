@@ -40,3 +40,21 @@ type SharedFilesystem struct {
 
 // SharedFilesystemId Example: sfs-cph1rs3idesc73a2b2mg
 type SharedFilesystemId = string
+
+// SharedFilesystemPOST defines model for sharedFilesystemPOST.
+type SharedFilesystemPOST struct {
+	// Name Name of the filesystem, unique in the workspace. Use 1-63
+	// lowercase letters, digits, or hyphens, starting and ending with
+	// a letter or digit. If the workspace already has a filesystem
+	// with this name in the same region, the request returns it and
+	// changes nothing.
+	//
+	//
+	// Example: data
+	Name string `json:"name"`
+
+	// OwnerId The ID of the workspace to create the filesystem in.
+	//
+	// Example: tea-cph1rs3idesc73a2b2mg
+	OwnerId string `json:"ownerId"`
+}
