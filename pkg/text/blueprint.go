@@ -5,10 +5,25 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jedib0t/go-pretty/table"
+
 	"github.com/render-oss/cli/pkg/blueprint"
 	bptypes "github.com/render-oss/cli/pkg/client/blueprints"
 	"github.com/render-oss/cli/pkg/style"
 )
+
+func BlueprintTable(blueprints []bptypes.Blueprint) string {
+	if len(blueprints) == 0 {
+		return FormatString("No Blueprints to list. Blueprints appear here after their first sync is approved.")
+	}
+
+	t := newTable()
+	t.AppendHeader(table.Row{"ID", "Name", "Sync status", "Auto-sync", "Branch", "Repo"})
+	for _, bp := range blueprints {
+		t.AppendRow(table.Row{bp.Id, bp.Name, bp.Status, bp.AutoSync, bp.Branch, bp.Repo})
+	}
+	return FormatString(t.Render())
+}
 
 func BlueprintCreate(out blueprint.CreateOut) string {
 	if out.Data == nil {

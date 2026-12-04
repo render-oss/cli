@@ -232,7 +232,7 @@ func setupSandboxGroupsCommands(parent *cobra.Command, deps *dependencies.Depend
 }
 
 func setupBlueprintCommands(earlyAccess *cobra.Command, deps *dependencies.Dependencies) {
-	earlyAccess.AddCommand(newEarlyAccessBlueprintsCmd(newBlueprintCreateCmd(deps), newBlueprintUpdateCmd(deps), newBlueprintApproveCmd(deps), newBlueprintPlanCmd(deps)))
+	earlyAccess.AddCommand(newEarlyAccessBlueprintsCmd(newBlueprintListCmd(deps), newBlueprintCreateCmd(deps), newBlueprintUpdateCmd(deps), newBlueprintApproveCmd(deps), newBlueprintPlanCmd(deps)))
 }
 
 func setupSharedFilesystemsCommands(parent *cobra.Command, deps *dependencies.Dependencies) {

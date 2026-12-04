@@ -10,6 +10,10 @@ import (
 	"github.com/render-oss/cli/pkg/text"
 )
 
+func TestBlueprintTableEmpty(t *testing.T) {
+	require.Equal(t, "No Blueprints to list. Blueprints appear here after their first sync is approved.\n", text.BlueprintTable(nil))
+}
+
 func TestBlueprintCreatePrintsPlanBeforeSummary(t *testing.T) {
 	result := bptypes.CreateBlueprintResponse{
 		Blueprint: bptypes.Blueprint{

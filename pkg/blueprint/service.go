@@ -21,6 +21,10 @@ func NewService(repo *Repo) *Service {
 	return &Service{repo: repo}
 }
 
+func (s *Service) List(ctx context.Context, workspaceID string) ([]bptypes.Blueprint, error) {
+	return s.repo.List(ctx, workspaceID)
+}
+
 // CreateInput preserves omitted flags as nil before resolving creation defaults.
 type CreateInput struct {
 	Repo              *string                       `cli:"repo"`

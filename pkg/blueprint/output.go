@@ -6,6 +6,10 @@ import (
 	bptypes "github.com/render-oss/cli/pkg/client/blueprints"
 )
 
+type ListOut struct {
+	Data []bptypes.Blueprint `json:"data"`
+}
+
 // CreateOut preserves the REST create result, including a saved Blueprint when
 // planning fails.
 type CreateOut struct {

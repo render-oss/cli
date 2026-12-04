@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/render-oss/cli/internal/testids"
+	"github.com/render-oss/cli/pkg/client"
 	bptypes "github.com/render-oss/cli/pkg/client/blueprints"
 	"github.com/render-oss/cli/pkg/pointers"
 )
@@ -193,6 +194,21 @@ func (r *BlueprintResource) find(id string) *bptypes.Blueprint {
 }
 
 func registerBlueprintRoutes(mux *http.ServeMux, s *Server, record func(*http.Request)) {
+	mux.HandleFunc("GET /blueprints", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		ownerID, ok := s.ownerFromQuery(w, r)
+		if !ok {
+			return
+		}
+		items := []client.BlueprintWithCursor{}
+		for _, bp := range s.Blueprints.Instances {
+			if bp.OwnerId == ownerID && bp.Status != bptypes.StatusCreated {
+				items = append(items, client.BlueprintWithCursor{Blueprint: *bp, Cursor: fmt.Sprintf("c%d", len(items))})
+			}
+		}
+		writeJSON(w, http.StatusOK, pageOf(items, r, func(item client.BlueprintWithCursor) client.Cursor { return item.Cursor }))
+	})
+
 	mux.HandleFunc("POST /blueprints", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		s.handleCreateBlueprint(w, r)

@@ -16,6 +16,37 @@ func NewRepo(c *client.ClientWithResponses) *Repo {
 	return &Repo{client: c}
 }
 
+func (r *Repo) List(ctx context.Context, workspaceID string) ([]bptypes.Blueprint, error) {
+	params := &client.ListBlueprintsParams{OwnerId: new([]string{workspaceID})}
+	blueprints, err := client.ListAll(ctx, params, r.listPage)
+	if err == nil && blueprints == nil {
+		return []bptypes.Blueprint{}, nil
+	}
+	return blueprints, err
+}
+
+func (r *Repo) listPage(ctx context.Context, params *client.ListBlueprintsParams) ([]bptypes.Blueprint, *client.Cursor, error) {
+	resp, err := r.client.ListBlueprintsWithResponse(ctx, params)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := client.ErrorFromResponse(resp); err != nil {
+		return nil, nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, nil, fmt.Errorf("list blueprints: response missing Blueprint list (status %d)", resp.StatusCode())
+	}
+	items := *resp.JSON200
+	if len(items) == 0 {
+		return nil, nil, nil
+	}
+	blueprints := make([]bptypes.Blueprint, 0, len(items))
+	for _, item := range items {
+		blueprints = append(blueprints, item.Blueprint)
+	}
+	return blueprints, &items[len(items)-1].Cursor, nil
+}
+
 // Create returns the API result, including a saved Blueprint when planning fails.
 // The request must include the workspace's OwnerId.
 func (r *Repo) Create(ctx context.Context, body bptypes.CreateBlueprintRequest) (*bptypes.CreateBlueprintResponse, error) {

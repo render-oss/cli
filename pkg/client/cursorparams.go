@@ -1,5 +1,12 @@
 package client
 
+func (p *ListBlueprintsParams) SetCursor(c *Cursor) {
+	p.Cursor = c
+}
+func (p *ListBlueprintsParams) SetLimit(l int) {
+	p.Limit = &l
+}
+
 func (p *ListProjectsParams) SetCursor(c *Cursor) {
 	p.Cursor = c
 }
