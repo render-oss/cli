@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
+	"github.com/render-oss/cli/pkg/command"
 	"github.com/render-oss/cli/pkg/skills"
 	"github.com/render-oss/cli/pkg/tui"
 	"github.com/render-oss/cli/pkg/tui/views"
@@ -38,10 +41,13 @@ Use --scope to update skills at a specific scope (user or project).`,
 			}
 		}
 
-		// Push TUI view onto the stack.
+		ctx := cmd.Context()
+		if !command.IsInteractive(ctx) {
+			return fmt.Errorf("`%s` can only be used in interactive mode; run `render skills install` to reinstall the latest skills", cmd.CommandPath())
+		}
+
 		// We push directly (not via AddToStackFunc) because skills are
 		// purely local — there's no CLI command string to copy.
-		ctx := cmd.Context()
 		stack := tui.GetStackFromContext(ctx)
 		stack.Push(tui.ModelWithCmd{
 			Model:      views.NewSkillsUpdateView(force, scope),
