@@ -137,6 +137,7 @@ func setupWorkflowCommands(deps *dependencies.Dependencies) {
 	tasksRunsCmd.AddCommand(deps.Commands.Workflow.RunCancelCmd)
 
 	setupFlowCommands(WorkflowsCmd, deps)
+	setupSignalCommands(WorkflowsCmd, deps)
 
 	WorkflowsCmd.AddCommand(workflowStartShortcut(deps))
 	WorkflowsCmd.AddCommand(workflowCancelShortcut(deps))
@@ -192,6 +193,10 @@ func setupFlowCommands(parent *cobra.Command, deps *dependencies.Dependencies) {
 		newFlowGetCmd(deps),
 		runs,
 	))
+}
+
+func setupSignalCommands(parent *cobra.Command, deps *dependencies.Dependencies) {
+	parent.AddCommand(newSignalsCmd(newSignalSendCmd(deps)))
 }
 
 func setupKVCommands(parent *cobra.Command, deps *dependencies.Dependencies) {

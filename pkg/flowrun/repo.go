@@ -2,6 +2,7 @@ package flowrun
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -253,4 +254,28 @@ func (r *Repo) GetFlowRunStepAttempt(ctx context.Context, flowRunID string, seq 
 		return nil, fmt.Errorf("unexpected response: %s", resp.Status())
 	}
 	return resp.JSON200, nil
+}
+
+// DeliverFlowRunSignal sends a signal on a channel of an active flow run. A nil
+// payload delivers a signal with no value.
+func (r *Repo) DeliverFlowRunSignal(ctx context.Context, flowRunID, channel string, payload *json.RawMessage) (*workflows.FlowRunSignal, error) {
+	resp, err := r.client.DeliverFlowRunSignalWithResponse(ctx, flowRunID, channel, workflows.DeliverFlowRunSignal{Payload: payload})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := client.ErrorFromResponse(resp); err != nil {
+		switch resp.StatusCode() {
+		case http.StatusNotFound:
+			return nil, fmt.Errorf("flow run %s not found: %w", flowRunID, err)
+		case http.StatusConflict:
+			return nil, fmt.Errorf("flow run %s already finished: %w", flowRunID, err)
+		}
+		return nil, err
+	}
+
+	if resp.JSON201 == nil {
+		return nil, fmt.Errorf("unexpected response: %s", resp.Status())
+	}
+	return resp.JSON201, nil
 }

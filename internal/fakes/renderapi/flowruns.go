@@ -75,6 +75,18 @@ type FlowRunResource struct {
 	startErrors  []int
 	// cancelErrors queues HTTP status codes for subsequent cancel calls.
 	cancelErrors []int
+	SignalCalls  []FlowRunSignalCall
+	// signalErrors queues HTTP status codes for subsequent signal calls.
+	signalErrors []int
+}
+
+// FlowRunSignalCall captures one POST /flow-runs/{id}/signals/{channel} call.
+// Channel is the decoded path value; EscapedPath is the path as sent.
+type FlowRunSignalCall struct {
+	FlowRunID   string
+	Channel     string
+	EscapedPath string
+	Body        json.RawMessage
 }
 
 // FlowRunListCall captures the query parameters the fake saw for one list call.
@@ -128,6 +140,12 @@ func (fr *FlowRunResource) nextCancelError() (int, bool) {
 	status := fr.cancelErrors[0]
 	fr.cancelErrors = fr.cancelErrors[1:]
 	return status, true
+}
+
+// RespondWithErrorForSignal queues an HTTP status code for the next
+// POST /flow-runs/{id}/signals/{channel}.
+func (fr *FlowRunResource) RespondWithErrorForSignal(status int) {
+	fr.signalErrors = append(fr.signalErrors, status)
 }
 
 // AddStep records a step the fake can return on list/get.
@@ -225,6 +243,34 @@ func registerFlowRunRoutes(mux *http.ServeMux, s *Server, record func(*http.Requ
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /flow-runs/{flowRunId}/signals/{channelName}", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		id := r.PathValue("flowRunId")
+		channel := r.PathValue("channelName")
+		body, _ := requestBodyBytes(r)
+		s.FlowRuns.SignalCalls = append(s.FlowRuns.SignalCalls, FlowRunSignalCall{
+			FlowRunID:   id,
+			Channel:     channel,
+			EscapedPath: r.URL.EscapedPath(),
+			Body:        body,
+		})
+		if len(s.FlowRuns.signalErrors) > 0 {
+			status := s.FlowRuns.signalErrors[0]
+			s.FlowRuns.signalErrors = s.FlowRuns.signalErrors[1:]
+			writeJSON(w, status, map[string]string{"message": http.StatusText(status)})
+			return
+		}
+		if !slices.ContainsFunc(s.FlowRuns.Instances, func(fr *FlowRun) bool { return fr.Id == id }) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "flow run not found"})
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{
+			"id":          "sig-" + strconv.Itoa(len(s.FlowRuns.SignalCalls)),
+			"flowRunId":   id,
+			"channelName": channel,
+		})
 	})
 
 	mux.HandleFunc("GET /flow-runs/{flowRunId}/steps", func(w http.ResponseWriter, r *http.Request) {
