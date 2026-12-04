@@ -390,6 +390,46 @@ func LoadOrRebuildState() (*LoadedState, error) {
 	}, nil
 }
 
+// ListResult is the structured output of `render skills list`.
+type ListResult struct {
+	Skills      []InstalledSkill `json:"skills"`
+	Tools       []ListedTool     `json:"tools"`
+	InstalledAt string           `json:"installedAt,omitempty"`
+	Warnings    []string         `json:"warnings,omitempty"`
+}
+
+// ListedTool is a tool that skills were installed to, and whether it is
+// still on this machine.
+type ListedTool struct {
+	Name      string `json:"name"`
+	SkillsDir string `json:"skillsDir,omitempty"`
+	Detected  bool   `json:"detected"`
+}
+
+// NewListResult reports the installed skills at scope (all scopes when
+// empty) and the tools they were installed to.
+func NewListResult(loaded *LoadedState, scope Scope) *ListResult {
+	detected := make(map[string]Tool, len(loaded.DetectedTools))
+	for _, t := range loaded.DetectedTools {
+		detected[t.Name] = t
+	}
+
+	result := &ListResult{
+		Skills:      loaded.State.SkillsInScope(scope),
+		Tools:       []ListedTool{},
+		InstalledAt: loaded.State.InstalledAt,
+		Warnings:    loaded.Warnings,
+	}
+	if result.Skills == nil {
+		result.Skills = []InstalledSkill{}
+	}
+	for _, name := range loaded.State.Tools {
+		t, ok := detected[name]
+		result.Tools = append(result.Tools, ListedTool{Name: name, SkillsDir: t.SkillsDir, Detected: ok})
+	}
+	return result
+}
+
 // ── Skill Name Resolution ────────────────────────────────────────────────────
 
 // ResolveSkillNames converts skill names (or dir names) to canonical directory names.

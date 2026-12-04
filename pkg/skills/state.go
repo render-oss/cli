@@ -9,15 +9,29 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// defaultStatePath overrides the state file location in tests.
 var defaultStatePath string
+
+// statePath resolves ~/.render/skills.yaml on each call, so tests that set
+// HOME read their own state file.
+func statePath() string {
+	if defaultStatePath != "" {
+		return defaultStatePath
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".render", "skills.yaml")
+}
 
 // InstalledSkill records the name, version, and content hash of an installed skill.
 type InstalledSkill struct {
-	Name    string `yaml:"name"`
-	DirName string `yaml:"dir_name,omitempty"` // filesystem directory name
-	Version string `yaml:"version"`
-	Hash    string `yaml:"hash,omitempty"`
-	Scope   Scope  `yaml:"scope,omitempty"` // installation scope (user or project)
+	Name    string `yaml:"name" json:"name"`
+	DirName string `yaml:"dir_name,omitempty" json:"dirName,omitempty"` // filesystem directory name
+	Version string `yaml:"version" json:"version"`
+	Hash    string `yaml:"hash,omitempty" json:"hash,omitempty"`
+	Scope   Scope  `yaml:"scope,omitempty" json:"scope,omitempty"` // installation scope (user or project)
 }
 
 // EffectiveScope returns the skill's scope, treating empty scope as ScopeUser.
@@ -46,23 +60,14 @@ type SkillsState struct {
 	InstalledAt string           `yaml:"installed_at,omitempty"`
 }
 
-func init() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		// Fall back to a safe default; the actual operations will handle the error
-		defaultStatePath = ""
-		return
-	}
-	defaultStatePath = filepath.Join(home, ".render", "skills.yaml")
-}
-
 // LoadState reads the skills state file from ~/.render/skills.yaml.
 // If the file does not exist, an empty state is returned.
 func LoadState() (*SkillsState, error) {
-	if defaultStatePath == "" {
+	path := statePath()
+	if path == "" {
 		return &SkillsState{}, nil
 	}
-	data, err := os.ReadFile(defaultStatePath)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &SkillsState{}, nil
@@ -80,7 +85,8 @@ func LoadState() (*SkillsState, error) {
 
 // Save persists the skills state to ~/.render/skills.yaml.
 func (s *SkillsState) Save() error {
-	if defaultStatePath == "" {
+	path := statePath()
+	if path == "" {
 		return fmt.Errorf("cannot save state: home directory not available")
 	}
 	data, err := yaml.Marshal(s)
@@ -88,11 +94,26 @@ func (s *SkillsState) Save() error {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(defaultStatePath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 
-	return os.WriteFile(defaultStatePath, data, 0o600)
+	return os.WriteFile(path, data, 0o600)
+}
+
+// SkillsInScope returns the installed skills at scope, or all of them when
+// scope is empty.
+func (s *SkillsState) SkillsInScope(scope Scope) []InstalledSkill {
+	if scope == "" {
+		return s.Skills
+	}
+	var filtered []InstalledSkill
+	for _, sk := range s.Skills {
+		if sk.EffectiveScope() == scope {
+			filtered = append(filtered, sk)
+		}
+	}
+	return filtered
 }
 
 // HasSelections returns true if the state contains both tool and skill selections.

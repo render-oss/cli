@@ -24,9 +24,7 @@ const (
 // ── Messages ────────────────────────────────────────────────────────────────
 
 type skillsListLoadedMsg struct {
-	state         *skills.SkillsState
-	detectedTools []skills.Tool
-	warnings      []string
+	loaded *skills.LoadedState
 }
 
 // ── View ────────────────────────────────────────────────────────────────────
@@ -37,10 +35,6 @@ type SkillsListView struct {
 
 	// Scope filter (Optional)
 	scopeFilter skills.Scope
-
-	// Loaded data
-	state         *skills.SkillsState
-	detectedTools []skills.Tool
 
 	// Rendered output
 	output string
@@ -83,9 +77,7 @@ func (v *SkillsListView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (v *SkillsListView) updateLoading(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case skillsListLoadedMsg:
-		v.state = msg.state
-		v.detectedTools = msg.detectedTools
-		v.output = v.renderOutput(msg.warnings)
+		v.output = RenderSkillsList(msg.loaded, v.scopeFilter)
 		v.step = listStepDone
 		return v, nil
 	}
@@ -114,11 +106,7 @@ func (v *SkillsListView) loadCmd() tea.Cmd {
 						return tui.ErrorMsg{Err: err}
 					}
 
-					return skillsListLoadedMsg{
-						state:         loaded.State,
-						detectedTools: loaded.DetectedTools,
-						warnings:      loaded.Warnings,
-					}
+					return skillsListLoadedMsg{loaded: loaded}
 				},
 				func() tea.Msg { return tui.DoneLoadingDataMsg{} },
 			),
@@ -128,46 +116,40 @@ func (v *SkillsListView) loadCmd() tea.Cmd {
 
 // ── Rendering ───────────────────────────────────────────────────────────────
 
-func (v *SkillsListView) renderOutput(warnings []string) string {
+// RenderSkillsList renders the installed skills at scope (all scopes when
+// empty) and the tools they were installed to.
+func RenderSkillsList(loaded *skills.LoadedState, scope skills.Scope) string {
 	var sb strings.Builder
+	state := loaded.State
 
 	dim := lipgloss.NewStyle().Foreground(renderstyle.ColorDeprioritized)
 
-	for _, w := range warnings {
-		sb.WriteString(fmt.Sprintf("  %s %s\n", iconWarn(), w))
+	for _, w := range loaded.Warnings {
+		fmt.Fprintf(&sb, "  %s %s\n", iconWarn(), w)
 	}
 
 	// No tools detected and no state.
-	if len(v.detectedTools) == 0 && (!v.state.HasSelections() || len(v.state.Skills) == 0) {
-		sb.WriteString(fmt.Sprintf("%s No supported AI coding tools detected\n", iconCross()))
+	if len(loaded.DetectedTools) == 0 && (!state.HasSelections() || len(state.Skills) == 0) {
+		fmt.Fprintf(&sb, "%s No supported AI coding tools detected\n", iconCross())
 		return sb.String()
 	}
 
-	// Filter skills by scope if specified
-	filteredSkills := v.state.Skills
-	if v.scopeFilter != "" {
-		filteredSkills = nil
-		for _, sk := range v.state.Skills {
-			if sk.EffectiveScope() == v.scopeFilter {
-				filteredSkills = append(filteredSkills, sk)
-			}
-		}
-	}
+	filteredSkills := state.SkillsInScope(scope)
 
 	// No skills installed.
 	if len(filteredSkills) == 0 {
-		if v.scopeFilter != "" {
-			sb.WriteString(fmt.Sprintf("%s No Render skills installed at %s scope\n\n", iconInfo(), v.scopeFilter))
+		if scope != "" {
+			fmt.Fprintf(&sb, "%s No Render skills installed at %s scope\n\n", iconInfo(), scope)
 		} else {
-			sb.WriteString(fmt.Sprintf("%s No Render skills installed\n\n", iconInfo()))
+			fmt.Fprintf(&sb, "%s No Render skills installed\n\n", iconInfo())
 		}
-		sb.WriteString(fmt.Sprintf("  Run %s to get started.\n", renderstyle.Bold("render skills install")))
+		fmt.Fprintf(&sb, "  Run %s to get started.\n", renderstyle.Bold("render skills install"))
 		return sb.String()
 	}
 
 	// ── Skills ──────────────────────────────────────────────────────────
-	if v.scopeFilter != "" {
-		sb.WriteString(fmt.Sprintf("Installed skills (%s scope):\n\n", v.scopeFilter))
+	if scope != "" {
+		fmt.Fprintf(&sb, "Installed skills (%s scope):\n\n", scope)
 	} else {
 		sb.WriteString("Installed skills:\n\n")
 	}
@@ -177,28 +159,28 @@ func (v *SkillsListView) renderOutput(warnings []string) string {
 			version = "no version"
 		}
 		sl := scopeLabel(sk.EffectiveScope())
-		sb.WriteString(fmt.Sprintf("  %s %s  %s %s\n", iconCheck(), renderstyle.Bold(sk.Name), dim.Render(version), dim.Render("["+sl+"]")))
+		fmt.Fprintf(&sb, "  %s %s  %s %s\n", iconCheck(), renderstyle.Bold(sk.Name), dim.Render(version), dim.Render("["+sl+"]"))
 	}
 	sb.WriteString("\n")
 
 	// ── Tools ───────────────────────────────────────────────────────────
-	detectedMap := make(map[string]skills.Tool, len(v.detectedTools))
-	for _, t := range v.detectedTools {
+	detectedMap := make(map[string]skills.Tool, len(loaded.DetectedTools))
+	for _, t := range loaded.DetectedTools {
 		detectedMap[t.Name] = t
 	}
 
 	sb.WriteString("Tools:\n\n")
-	for _, name := range v.state.Tools {
+	for _, name := range state.Tools {
 		if t, ok := detectedMap[name]; ok {
-			sb.WriteString(fmt.Sprintf("  %s %s  %s\n", iconCheck(), renderstyle.Bold(t.Name), dim.Render(skills.ShortenPath(t.SkillsDir))))
+			fmt.Fprintf(&sb, "  %s %s  %s\n", iconCheck(), renderstyle.Bold(t.Name), dim.Render(skills.ShortenPath(t.SkillsDir)))
 		} else {
-			sb.WriteString(fmt.Sprintf("  %s %s  %s\n", iconCross(), renderstyle.Bold(name), dim.Render("(not detected)")))
+			fmt.Fprintf(&sb, "  %s %s  %s\n", iconCross(), renderstyle.Bold(name), dim.Render("(not detected)"))
 		}
 	}
 	sb.WriteString("\n")
 
-	if v.state.InstalledAt != "" {
-		sb.WriteString(fmt.Sprintf("Last updated: %s\n", dim.Render(v.state.InstalledAt)))
+	if state.InstalledAt != "" {
+		fmt.Fprintf(&sb, "Last updated: %s\n", dim.Render(state.InstalledAt))
 	}
 
 	return sb.String()
