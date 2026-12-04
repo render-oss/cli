@@ -1,8 +1,12 @@
 package skills
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestScopeIsValid(t *testing.T) {
@@ -62,6 +66,7 @@ func TestGetToolConfig(t *testing.T) {
 	}{
 		{"Claude Code exists", "Claude Code", true},
 		{"Cursor exists", "Cursor", true},
+		{"Grok Build exists", "Grok Build", true},
 		{"Unknown tool", "Unknown Tool", false},
 	}
 
@@ -93,5 +98,43 @@ func TestGetScopedSkillsDir(t *testing.T) {
 	expected := filepath.Join(repoRoot, ".claude", "skills")
 	if projectDir != expected {
 		t.Errorf("GetScopedSkillsDir(project) = %q, want %q", projectDir, expected)
+	}
+}
+
+func TestGetScopedSkillsDirGrokBuildProject(t *testing.T) {
+	grokBuild := Tool{Name: "Grok Build", SkillsDir: "/home/user/.cursor/skills"}
+
+	tests := []struct {
+		name  string
+		dirs  []string // directories to create in the repository
+		files []string // files to create in the repository
+		want  string   // skills directory, relative to the repository root
+	}{
+		{name: "no .cursor uses .grok", want: ".grok/skills"},
+		{name: "existing .cursor stays in use", dirs: []string{".cursor"}, want: ".cursor/skills"},
+		{
+			name:  "Render skills already in .grok stay there",
+			dirs:  []string{".cursor"},
+			files: []string{".grok/skills/render-deploy/SKILL.md"},
+			want:  ".grok/skills",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repoRoot := t.TempDir()
+			for _, dir := range tt.dirs {
+				require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, dir), 0o755))
+			}
+			for _, file := range tt.files {
+				path := filepath.Join(repoRoot, filepath.FromSlash(file))
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				require.NoError(t, os.WriteFile(path, []byte("---\nname: render-deploy\n---\n"), 0o644))
+			}
+
+			got := GetScopedSkillsDir(grokBuild, ScopeProject, repoRoot)
+
+			assert.Equal(t, filepath.Join(repoRoot, filepath.FromSlash(tt.want)), got)
+		})
 	}
 }
