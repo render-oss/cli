@@ -1101,7 +1101,9 @@ type ClientInterface interface {
 
 	// DeleteHostedRepo Delete hosted repo
 	//
-	// Delete a hosted repo that nothing uses, with all its branches and commits.
+	// Delete a hosted repo that nothing uses, with all its branches and commits. Its name stays taken for 10 minutes.
+	//
+	// A 5xx error after the delete starts leaves the repo hidden, with no new git credentials. A retry finishes the delete.
 	//
 	// Corresponds with DELETE /hosted-repos/{hostedRepoId} (the `DeleteHostedRepo` operationId).
 	DeleteHostedRepo(ctx context.Context, hostedRepoId externalRef10.HostedRepoIdParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1497,9 +1499,128 @@ type ClientInterface interface {
 	// Corresponds with GET /metrics/memory-target (the `GetMemoryTarget` operationId).
 	GetMemoryTarget(ctx context.Context, params *GetMemoryTargetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetPostgresDatabaseSize Get database size
+	//
+	// Get the on-disk size of each database in a Postgres instance, in
+	// `bytes`. Returns one time series per database, labeled `resource`
+	// (the Postgres ID) and `databaseName`. The `postgres`, `template0`
+	// and `template1` databases are not included.
+	//
+	// Compare the total with disk usage (`/metrics/disk-usage`) to see how
+	// much of the disk holds table and index data, as opposed to
+	// write-ahead log and other files.
+	//
+	// Corresponds with GET /metrics/postgres-database-size (the `GetPostgresDatabaseSize` operationId).
+	GetPostgresDatabaseSize(ctx context.Context, params *GetPostgresDatabaseSizeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresLoad Get Postgres load
+	//
+	// Get the average number of active sessions on a Postgres database over
+	// each step, by what each session was waiting on. A session that is
+	// running and not waiting counts as `CPU`. Load well above the
+	// database's CPU count means sessions are queuing, and load concentrated
+	// in one wait event, such as `Lock` or `IO`, shows where they wait.
+	//
+	// Returns one time series per wait event, labeled `waitEventType` and
+	// `waitEvent` with Postgres's wait event names (for example `Lock` and
+	// `relation`, or `IO` and `DataFileRead`), in `unitless`. Sessions in
+	// all of the instance's databases are added together. An idle database
+	// returns no series. For a high availability database, only the primary
+	// is counted; pass a read replica's ID to get that replica's load.
+	// Query one Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-load (the `GetPostgresLoad` operationId).
+	GetPostgresLoad(ctx context.Context, params *GetPostgresLoadParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresReplicationSlotActive Get logical replication slot activity
+	//
+	// Get whether a client is connected to each logical replication slot
+	// of one Postgres database: `1` while connected, `0` otherwise. A slot
+	// that stays at `0` still keeps write-ahead log on disk; compare it
+	// with `/metrics/postgres-replication-slot-retained-wal`, which has no
+	// values for a slot Postgres has invalidated.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `unitless`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-active (the `GetPostgresReplicationSlotActive` operationId).
+	GetPostgresReplicationSlotActive(ctx context.Context, params *GetPostgresReplicationSlotActiveParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresReplicationSlotLag Get logical replication slot lag
+	//
+	// Get the bytes of write-ahead log (WAL) that each logical replication
+	// slot's client has not yet confirmed, for one Postgres database. A
+	// growing value means the client (for example, a change data capture
+	// tool) is falling behind or disconnected. Postgres keeps the WAL a slot
+	// still needs on disk, so a lagging slot grows disk usage.
+	//
+	// A slot that Postgres has invalidated, for example after it kept more
+	// WAL than Postgres allows, keeps reporting lag but holds no disk, and
+	// its client cannot resume from it. Such a slot has no values in
+	// `/metrics/postgres-replication-slot-retained-wal`.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `bytes`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-lag (the `GetPostgresReplicationSlotLag` operationId).
+	GetPostgresReplicationSlotLag(ctx context.Context, params *GetPostgresReplicationSlotLagParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresReplicationSlotRetainedWal Get logical replication slot retained WAL
+	//
+	// Get the bytes of write-ahead log (WAL) each logical replication slot
+	// keeps on disk, for one Postgres database. Postgres cannot remove WAL
+	// that a slot still needs, so a slot whose client is disconnected or
+	// falling behind grows this value and the database's disk usage with
+	// it.
+	//
+	// A slot that Postgres has invalidated, for example after it kept more
+	// WAL than Postgres allows, has no values here: it holds no disk, and
+	// its client cannot resume from it.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `bytes`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-retained-wal (the `GetPostgresReplicationSlotRetainedWal` operationId).
+	GetPostgresReplicationSlotRetainedWal(ctx context.Context, params *GetPostgresReplicationSlotRetainedWalParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresTransactionIdExhaustion Get transaction ID exhaustion
+	//
+	// Get the age of the oldest unfrozen transaction ID in a Postgres
+	// instance, as a whole-number percentage of 2 billion transaction IDs.
+	// Postgres stops accepting writes at about 107, shortly before
+	// transaction ID wraparound. Vacuum freezes old rows to bring the value
+	// back down.
+	//
+	// Returns one time series with no labels, in `unitless` percent, for
+	// the database with the oldest unfrozen transaction ID. Query one
+	// Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-transaction-id-exhaustion (the `GetPostgresTransactionIdExhaustion` operationId).
+	GetPostgresTransactionIdExhaustion(ctx context.Context, params *GetPostgresTransactionIdExhaustionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostgresTransactionIdExhaustionLimit Get transaction ID exhaustion limit
+	//
+	// Get the transaction ID exhaustion percentage at which Postgres forces
+	// an autovacuum to prevent wraparound (`autovacuum_freeze_max_age`), on
+	// the same scale as `/metrics/postgres-transaction-id-exhaustion`.
+	// Exhaustion that stays above this limit means vacuum is not keeping
+	// up.
+	//
+	// Returns one time series with no labels, in `unitless` percent.
+	// Query one Postgres ID at a time.
+	//
+	// Corresponds with GET /metrics/postgres-transaction-id-exhaustion-limit (the `GetPostgresTransactionIdExhaustionLimit` operationId).
+	GetPostgresTransactionIdExhaustionLimit(ctx context.Context, params *GetPostgresTransactionIdExhaustionLimitParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetReplicationLag Get replica lag
 	//
-	// Get seconds of replica lag of a Postgres replica.
+	// Get the seconds each read replica of a Postgres database is behind
+	// its primary. Pass the primary's ID. Returns one time series per read
+	// replica, labeled `host` with the replica's ID. High availability
+	// standbys are not included.
 	//
 	// Corresponds with GET /metrics/replication-lag (the `GetReplicationLag` operationId).
 	GetReplicationLag(ctx context.Context, params *GetReplicationLagParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2491,6 +2612,7 @@ type ClientInterface interface {
 	// ConnectSandboxRunWithBody Create a connect token for a sandbox run
 	//
 	// Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+	// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2500,6 +2622,7 @@ type ClientInterface interface {
 	// ConnectSandboxRun Create a connect token for a sandbox run
 	//
 	// Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+	// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -5473,7 +5596,9 @@ func (c *Client) CreateHostedRepo(ctx context.Context, body CreateHostedRepoJSON
 
 // DeleteHostedRepo Delete hosted repo
 //
-// Delete a hosted repo that nothing uses, with all its branches and commits.
+// Delete a hosted repo that nothing uses, with all its branches and commits. Its name stays taken for 10 minutes.
+//
+// A 5xx error after the delete starts leaves the repo hidden, with no new git credentials. A retry finishes the delete.
 //
 // Corresponds with DELETE /hosted-repos/{hostedRepoId} (the `DeleteHostedRepo` operationId).
 func (c *Client) DeleteHostedRepo(ctx context.Context, hostedRepoId externalRef10.HostedRepoIdParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6379,9 +6504,198 @@ func (c *Client) GetMemoryTarget(ctx context.Context, params *GetMemoryTargetPar
 	return c.Client.Do(req)
 }
 
+// GetPostgresDatabaseSize Get database size
+//
+// Get the on-disk size of each database in a Postgres instance, in
+// `bytes`. Returns one time series per database, labeled `resource`
+// (the Postgres ID) and `databaseName`. The `postgres`, `template0`
+// and `template1` databases are not included.
+//
+// Compare the total with disk usage (`/metrics/disk-usage`) to see how
+// much of the disk holds table and index data, as opposed to
+// write-ahead log and other files.
+//
+// Corresponds with GET /metrics/postgres-database-size (the `GetPostgresDatabaseSize` operationId).
+func (c *Client) GetPostgresDatabaseSize(ctx context.Context, params *GetPostgresDatabaseSizeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresDatabaseSizeRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresLoad Get Postgres load
+//
+// Get the average number of active sessions on a Postgres database over
+// each step, by what each session was waiting on. A session that is
+// running and not waiting counts as `CPU`. Load well above the
+// database's CPU count means sessions are queuing, and load concentrated
+// in one wait event, such as `Lock` or `IO`, shows where they wait.
+//
+// Returns one time series per wait event, labeled `waitEventType` and
+// `waitEvent` with Postgres's wait event names (for example `Lock` and
+// `relation`, or `IO` and `DataFileRead`), in `unitless`. Sessions in
+// all of the instance's databases are added together. An idle database
+// returns no series. For a high availability database, only the primary
+// is counted; pass a read replica's ID to get that replica's load.
+// Query one Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-load (the `GetPostgresLoad` operationId).
+func (c *Client) GetPostgresLoad(ctx context.Context, params *GetPostgresLoadParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresLoadRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresReplicationSlotActive Get logical replication slot activity
+//
+// Get whether a client is connected to each logical replication slot
+// of one Postgres database: `1` while connected, `0` otherwise. A slot
+// that stays at `0` still keeps write-ahead log on disk; compare it
+// with `/metrics/postgres-replication-slot-retained-wal`, which has no
+// values for a slot Postgres has invalidated.
+//
+// Returns one time series per slot, labeled `slotName`, in `unitless`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-replication-slot-active (the `GetPostgresReplicationSlotActive` operationId).
+func (c *Client) GetPostgresReplicationSlotActive(ctx context.Context, params *GetPostgresReplicationSlotActiveParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresReplicationSlotActiveRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresReplicationSlotLag Get logical replication slot lag
+//
+// Get the bytes of write-ahead log (WAL) that each logical replication
+// slot's client has not yet confirmed, for one Postgres database. A
+// growing value means the client (for example, a change data capture
+// tool) is falling behind or disconnected. Postgres keeps the WAL a slot
+// still needs on disk, so a lagging slot grows disk usage.
+//
+// A slot that Postgres has invalidated, for example after it kept more
+// WAL than Postgres allows, keeps reporting lag but holds no disk, and
+// its client cannot resume from it. Such a slot has no values in
+// `/metrics/postgres-replication-slot-retained-wal`.
+//
+// Returns one time series per slot, labeled `slotName`, in `bytes`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-replication-slot-lag (the `GetPostgresReplicationSlotLag` operationId).
+func (c *Client) GetPostgresReplicationSlotLag(ctx context.Context, params *GetPostgresReplicationSlotLagParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresReplicationSlotLagRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresReplicationSlotRetainedWal Get logical replication slot retained WAL
+//
+// Get the bytes of write-ahead log (WAL) each logical replication slot
+// keeps on disk, for one Postgres database. Postgres cannot remove WAL
+// that a slot still needs, so a slot whose client is disconnected or
+// falling behind grows this value and the database's disk usage with
+// it.
+//
+// A slot that Postgres has invalidated, for example after it kept more
+// WAL than Postgres allows, has no values here: it holds no disk, and
+// its client cannot resume from it.
+//
+// Returns one time series per slot, labeled `slotName`, in `bytes`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-replication-slot-retained-wal (the `GetPostgresReplicationSlotRetainedWal` operationId).
+func (c *Client) GetPostgresReplicationSlotRetainedWal(ctx context.Context, params *GetPostgresReplicationSlotRetainedWalParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresReplicationSlotRetainedWalRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresTransactionIdExhaustion Get transaction ID exhaustion
+//
+// Get the age of the oldest unfrozen transaction ID in a Postgres
+// instance, as a whole-number percentage of 2 billion transaction IDs.
+// Postgres stops accepting writes at about 107, shortly before
+// transaction ID wraparound. Vacuum freezes old rows to bring the value
+// back down.
+//
+// Returns one time series with no labels, in `unitless` percent, for
+// the database with the oldest unfrozen transaction ID. Query one
+// Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-transaction-id-exhaustion (the `GetPostgresTransactionIdExhaustion` operationId).
+func (c *Client) GetPostgresTransactionIdExhaustion(ctx context.Context, params *GetPostgresTransactionIdExhaustionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresTransactionIdExhaustionRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostgresTransactionIdExhaustionLimit Get transaction ID exhaustion limit
+//
+// Get the transaction ID exhaustion percentage at which Postgres forces
+// an autovacuum to prevent wraparound (`autovacuum_freeze_max_age`), on
+// the same scale as `/metrics/postgres-transaction-id-exhaustion`.
+// Exhaustion that stays above this limit means vacuum is not keeping
+// up.
+//
+// Returns one time series with no labels, in `unitless` percent.
+// Query one Postgres ID at a time.
+//
+// Corresponds with GET /metrics/postgres-transaction-id-exhaustion-limit (the `GetPostgresTransactionIdExhaustionLimit` operationId).
+func (c *Client) GetPostgresTransactionIdExhaustionLimit(ctx context.Context, params *GetPostgresTransactionIdExhaustionLimitParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostgresTransactionIdExhaustionLimitRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetReplicationLag Get replica lag
 //
-// Get seconds of replica lag of a Postgres replica.
+// Get the seconds each read replica of a Postgres database is behind
+// its primary. Pass the primary's ID. Returns one time series per read
+// replica, labeled `host` with the replica's ID. High availability
+// standbys are not included.
 //
 // Corresponds with GET /metrics/replication-lag (the `GetReplicationLag` operationId).
 func (c *Client) GetReplicationLag(ctx context.Context, params *GetReplicationLagParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -8533,6 +8847,7 @@ func (c *Client) ExposeSandboxPort(ctx context.Context, sandboxId externalRef17.
 // ConnectSandboxRunWithBody Create a connect token for a sandbox run
 //
 // Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 //
 // Takes any type of body and a specified content type.
 //
@@ -8552,6 +8867,7 @@ func (c *Client) ConnectSandboxRunWithBody(ctx context.Context, sandboxId extern
 // ConnectSandboxRun Create a connect token for a sandbox run
 //
 // Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -19238,6 +19554,636 @@ func NewGetMemoryTargetRequest(server string, params *GetMemoryTargetParams) (*h
 		if params.Region != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "region", *params.Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresDatabaseSizeRequest constructs an http.Request for the GetPostgresDatabaseSize method
+func NewGetPostgresDatabaseSizeRequest(server string, params *GetPostgresDatabaseSizeParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-database-size")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresLoadRequest constructs an http.Request for the GetPostgresLoad method
+func NewGetPostgresLoadRequest(server string, params *GetPostgresLoadParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-load")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresReplicationSlotActiveRequest constructs an http.Request for the GetPostgresReplicationSlotActive method
+func NewGetPostgresReplicationSlotActiveRequest(server string, params *GetPostgresReplicationSlotActiveParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-replication-slot-active")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresReplicationSlotLagRequest constructs an http.Request for the GetPostgresReplicationSlotLag method
+func NewGetPostgresReplicationSlotLagRequest(server string, params *GetPostgresReplicationSlotLagParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-replication-slot-lag")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresReplicationSlotRetainedWalRequest constructs an http.Request for the GetPostgresReplicationSlotRetainedWal method
+func NewGetPostgresReplicationSlotRetainedWalRequest(server string, params *GetPostgresReplicationSlotRetainedWalParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-replication-slot-retained-wal")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresTransactionIdExhaustionRequest constructs an http.Request for the GetPostgresTransactionIdExhaustion method
+func NewGetPostgresTransactionIdExhaustionRequest(server string, params *GetPostgresTransactionIdExhaustionParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-transaction-id-exhaustion")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostgresTransactionIdExhaustionLimitRequest constructs an http.Request for the GetPostgresTransactionIdExhaustionLimit method
+func NewGetPostgresTransactionIdExhaustionLimitRequest(server string, params *GetPostgresTransactionIdExhaustionLimitParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/metrics/postgres-transaction-id-exhaustion-limit")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "startTime", *params.StartTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EndTime != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endTime", *params.EndTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResolutionSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resolutionSeconds", *params.ResolutionSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "number", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Resource != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource", *params.Resource, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -30142,7 +31088,9 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteHostedRepoWithResponse Delete hosted repo
 	//
-	// Delete a hosted repo that nothing uses, with all its branches and commits.
+	// Delete a hosted repo that nothing uses, with all its branches and commits. Its name stays taken for 10 minutes.
+	//
+	// A 5xx error after the delete starts leaves the repo hidden, with no new git credentials. A retry finishes the delete.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -30616,9 +31564,142 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /metrics/memory-target (the `GetMemoryTarget` operationId).
 	GetMemoryTargetWithResponse(ctx context.Context, params *GetMemoryTargetParams, reqEditors ...RequestEditorFn) (*GetMemoryTargetResponse, error)
 
+	// GetPostgresDatabaseSizeWithResponse Get database size
+	//
+	// Get the on-disk size of each database in a Postgres instance, in
+	// `bytes`. Returns one time series per database, labeled `resource`
+	// (the Postgres ID) and `databaseName`. The `postgres`, `template0`
+	// and `template1` databases are not included.
+	//
+	// Compare the total with disk usage (`/metrics/disk-usage`) to see how
+	// much of the disk holds table and index data, as opposed to
+	// write-ahead log and other files.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-database-size (the `GetPostgresDatabaseSize` operationId).
+	GetPostgresDatabaseSizeWithResponse(ctx context.Context, params *GetPostgresDatabaseSizeParams, reqEditors ...RequestEditorFn) (*GetPostgresDatabaseSizeResponse, error)
+
+	// GetPostgresLoadWithResponse Get Postgres load
+	//
+	// Get the average number of active sessions on a Postgres database over
+	// each step, by what each session was waiting on. A session that is
+	// running and not waiting counts as `CPU`. Load well above the
+	// database's CPU count means sessions are queuing, and load concentrated
+	// in one wait event, such as `Lock` or `IO`, shows where they wait.
+	//
+	// Returns one time series per wait event, labeled `waitEventType` and
+	// `waitEvent` with Postgres's wait event names (for example `Lock` and
+	// `relation`, or `IO` and `DataFileRead`), in `unitless`. Sessions in
+	// all of the instance's databases are added together. An idle database
+	// returns no series. For a high availability database, only the primary
+	// is counted; pass a read replica's ID to get that replica's load.
+	// Query one Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-load (the `GetPostgresLoad` operationId).
+	GetPostgresLoadWithResponse(ctx context.Context, params *GetPostgresLoadParams, reqEditors ...RequestEditorFn) (*GetPostgresLoadResponse, error)
+
+	// GetPostgresReplicationSlotActiveWithResponse Get logical replication slot activity
+	//
+	// Get whether a client is connected to each logical replication slot
+	// of one Postgres database: `1` while connected, `0` otherwise. A slot
+	// that stays at `0` still keeps write-ahead log on disk; compare it
+	// with `/metrics/postgres-replication-slot-retained-wal`, which has no
+	// values for a slot Postgres has invalidated.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `unitless`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-active (the `GetPostgresReplicationSlotActive` operationId).
+	GetPostgresReplicationSlotActiveWithResponse(ctx context.Context, params *GetPostgresReplicationSlotActiveParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotActiveResponse, error)
+
+	// GetPostgresReplicationSlotLagWithResponse Get logical replication slot lag
+	//
+	// Get the bytes of write-ahead log (WAL) that each logical replication
+	// slot's client has not yet confirmed, for one Postgres database. A
+	// growing value means the client (for example, a change data capture
+	// tool) is falling behind or disconnected. Postgres keeps the WAL a slot
+	// still needs on disk, so a lagging slot grows disk usage.
+	//
+	// A slot that Postgres has invalidated, for example after it kept more
+	// WAL than Postgres allows, keeps reporting lag but holds no disk, and
+	// its client cannot resume from it. Such a slot has no values in
+	// `/metrics/postgres-replication-slot-retained-wal`.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `bytes`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-lag (the `GetPostgresReplicationSlotLag` operationId).
+	GetPostgresReplicationSlotLagWithResponse(ctx context.Context, params *GetPostgresReplicationSlotLagParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotLagResponse, error)
+
+	// GetPostgresReplicationSlotRetainedWalWithResponse Get logical replication slot retained WAL
+	//
+	// Get the bytes of write-ahead log (WAL) each logical replication slot
+	// keeps on disk, for one Postgres database. Postgres cannot remove WAL
+	// that a slot still needs, so a slot whose client is disconnected or
+	// falling behind grows this value and the database's disk usage with
+	// it.
+	//
+	// A slot that Postgres has invalidated, for example after it kept more
+	// WAL than Postgres allows, has no values here: it holds no disk, and
+	// its client cannot resume from it.
+	//
+	// Returns one time series per slot, labeled `slotName`, in `bytes`.
+	// Temporary slots that Postgres creates to copy tables for a new
+	// subscription are not included. Query one Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-replication-slot-retained-wal (the `GetPostgresReplicationSlotRetainedWal` operationId).
+	GetPostgresReplicationSlotRetainedWalWithResponse(ctx context.Context, params *GetPostgresReplicationSlotRetainedWalParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotRetainedWalResponse, error)
+
+	// GetPostgresTransactionIdExhaustionWithResponse Get transaction ID exhaustion
+	//
+	// Get the age of the oldest unfrozen transaction ID in a Postgres
+	// instance, as a whole-number percentage of 2 billion transaction IDs.
+	// Postgres stops accepting writes at about 107, shortly before
+	// transaction ID wraparound. Vacuum freezes old rows to bring the value
+	// back down.
+	//
+	// Returns one time series with no labels, in `unitless` percent, for
+	// the database with the oldest unfrozen transaction ID. Query one
+	// Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-transaction-id-exhaustion (the `GetPostgresTransactionIdExhaustion` operationId).
+	GetPostgresTransactionIdExhaustionWithResponse(ctx context.Context, params *GetPostgresTransactionIdExhaustionParams, reqEditors ...RequestEditorFn) (*GetPostgresTransactionIdExhaustionResponse, error)
+
+	// GetPostgresTransactionIdExhaustionLimitWithResponse Get transaction ID exhaustion limit
+	//
+	// Get the transaction ID exhaustion percentage at which Postgres forces
+	// an autovacuum to prevent wraparound (`autovacuum_freeze_max_age`), on
+	// the same scale as `/metrics/postgres-transaction-id-exhaustion`.
+	// Exhaustion that stays above this limit means vacuum is not keeping
+	// up.
+	//
+	// Returns one time series with no labels, in `unitless` percent.
+	// Query one Postgres ID at a time.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /metrics/postgres-transaction-id-exhaustion-limit (the `GetPostgresTransactionIdExhaustionLimit` operationId).
+	GetPostgresTransactionIdExhaustionLimitWithResponse(ctx context.Context, params *GetPostgresTransactionIdExhaustionLimitParams, reqEditors ...RequestEditorFn) (*GetPostgresTransactionIdExhaustionLimitResponse, error)
+
 	// GetReplicationLagWithResponse Get replica lag
 	//
-	// Get seconds of replica lag of a Postgres replica.
+	// Get the seconds each read replica of a Postgres database is behind
+	// its primary. Pass the primary's ID. Returns one time series per read
+	// replica, labeled `host` with the replica's ID. High availability
+	// standbys are not included.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -31752,6 +32833,7 @@ type ClientWithResponsesInterface interface {
 	// ConnectSandboxRunWithBodyWithResponse Create a connect token for a sandbox run
 	//
 	// Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+	// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -31761,6 +32843,7 @@ type ClientWithResponsesInterface interface {
 	// ConnectSandboxRunWithResponse Create a connect token for a sandbox run
 	//
 	// Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+	// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -40476,6 +41559,8 @@ type DeleteHostedRepoResponse struct {
 	JSON403 *N403Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *N404NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
 	// JSON429 the response for an HTTP 429 `application/json` response
 	JSON429 *N429RateLimit
 	// JSON500 the response for an HTTP 500 `application/json` response
@@ -40499,6 +41584,11 @@ func (r DeleteHostedRepoResponse) GetJSON403() *N403Forbidden {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeleteHostedRepoResponse) GetJSON404() *N404NotFound {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteHostedRepoResponse) GetJSON409() *Error {
+	return r.JSON409
 }
 
 // GetJSON429 returns the response for an HTTP 429 `application/json` response
@@ -44192,6 +45282,391 @@ func (r GetMemoryTargetResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMemoryTargetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresDatabaseSizeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresDatabaseSizeResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresDatabaseSizeResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresDatabaseSizeResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresDatabaseSizeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresDatabaseSizeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresDatabaseSizeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresDatabaseSizeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresLoadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresLoadResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresLoadResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresLoadResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresLoadResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresLoadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresLoadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresLoadResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresReplicationSlotActiveResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresReplicationSlotActiveResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresReplicationSlotActiveResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresReplicationSlotActiveResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresReplicationSlotActiveResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresReplicationSlotActiveResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresReplicationSlotActiveResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresReplicationSlotActiveResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresReplicationSlotLagResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresReplicationSlotLagResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresReplicationSlotLagResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresReplicationSlotLagResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresReplicationSlotLagResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresReplicationSlotLagResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresReplicationSlotLagResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresReplicationSlotLagResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresReplicationSlotRetainedWalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresReplicationSlotRetainedWalResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresReplicationSlotRetainedWalResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresReplicationSlotRetainedWalResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresReplicationSlotRetainedWalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresReplicationSlotRetainedWalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresReplicationSlotRetainedWalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresReplicationSlotRetainedWalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresTransactionIdExhaustionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresTransactionIdExhaustionResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresTransactionIdExhaustionResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresTransactionIdExhaustionResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresTransactionIdExhaustionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresTransactionIdExhaustionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresTransactionIdExhaustionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresTransactionIdExhaustionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostgresTransactionIdExhaustionLimitResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *externalRef14.Metrics200Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *N400BadRequest
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *N500InternalServerError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostgresTransactionIdExhaustionLimitResponse) GetJSON200() *externalRef14.Metrics200Response {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetPostgresTransactionIdExhaustionLimitResponse) GetJSON400() *N400BadRequest {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetPostgresTransactionIdExhaustionLimitResponse) GetJSON500() *N500InternalServerError {
+	return r.JSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostgresTransactionIdExhaustionLimitResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostgresTransactionIdExhaustionLimitResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostgresTransactionIdExhaustionLimitResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostgresTransactionIdExhaustionLimitResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -63037,7 +64512,9 @@ func (c *ClientWithResponses) CreateHostedRepoWithResponse(ctx context.Context, 
 
 // DeleteHostedRepoWithResponse Delete hosted repo
 //
-// Delete a hosted repo that nothing uses, with all its branches and commits.
+// Delete a hosted repo that nothing uses, with all its branches and commits. Its name stays taken for 10 minutes.
+//
+// A 5xx error after the delete starts leaves the repo hidden, with no new git credentials. A retry finishes the delete.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -63817,9 +65294,184 @@ func (c *ClientWithResponses) GetMemoryTargetWithResponse(ctx context.Context, p
 	return ParseGetMemoryTargetResponse(rsp)
 }
 
+// GetPostgresDatabaseSizeWithResponse Get database size
+//
+// Get the on-disk size of each database in a Postgres instance, in
+// `bytes`. Returns one time series per database, labeled `resource`
+// (the Postgres ID) and `databaseName`. The `postgres`, `template0`
+// and `template1` databases are not included.
+//
+// Compare the total with disk usage (`/metrics/disk-usage`) to see how
+// much of the disk holds table and index data, as opposed to
+// write-ahead log and other files.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-database-size (the `GetPostgresDatabaseSize` operationId).
+func (c *ClientWithResponses) GetPostgresDatabaseSizeWithResponse(ctx context.Context, params *GetPostgresDatabaseSizeParams, reqEditors ...RequestEditorFn) (*GetPostgresDatabaseSizeResponse, error) {
+	rsp, err := c.GetPostgresDatabaseSize(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresDatabaseSizeResponse(rsp)
+}
+
+// GetPostgresLoadWithResponse Get Postgres load
+//
+// Get the average number of active sessions on a Postgres database over
+// each step, by what each session was waiting on. A session that is
+// running and not waiting counts as `CPU`. Load well above the
+// database's CPU count means sessions are queuing, and load concentrated
+// in one wait event, such as `Lock` or `IO`, shows where they wait.
+//
+// Returns one time series per wait event, labeled `waitEventType` and
+// `waitEvent` with Postgres's wait event names (for example `Lock` and
+// `relation`, or `IO` and `DataFileRead`), in `unitless`. Sessions in
+// all of the instance's databases are added together. An idle database
+// returns no series. For a high availability database, only the primary
+// is counted; pass a read replica's ID to get that replica's load.
+// Query one Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-load (the `GetPostgresLoad` operationId).
+func (c *ClientWithResponses) GetPostgresLoadWithResponse(ctx context.Context, params *GetPostgresLoadParams, reqEditors ...RequestEditorFn) (*GetPostgresLoadResponse, error) {
+	rsp, err := c.GetPostgresLoad(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresLoadResponse(rsp)
+}
+
+// GetPostgresReplicationSlotActiveWithResponse Get logical replication slot activity
+//
+// Get whether a client is connected to each logical replication slot
+// of one Postgres database: `1` while connected, `0` otherwise. A slot
+// that stays at `0` still keeps write-ahead log on disk; compare it
+// with `/metrics/postgres-replication-slot-retained-wal`, which has no
+// values for a slot Postgres has invalidated.
+//
+// Returns one time series per slot, labeled `slotName`, in `unitless`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-replication-slot-active (the `GetPostgresReplicationSlotActive` operationId).
+func (c *ClientWithResponses) GetPostgresReplicationSlotActiveWithResponse(ctx context.Context, params *GetPostgresReplicationSlotActiveParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotActiveResponse, error) {
+	rsp, err := c.GetPostgresReplicationSlotActive(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresReplicationSlotActiveResponse(rsp)
+}
+
+// GetPostgresReplicationSlotLagWithResponse Get logical replication slot lag
+//
+// Get the bytes of write-ahead log (WAL) that each logical replication
+// slot's client has not yet confirmed, for one Postgres database. A
+// growing value means the client (for example, a change data capture
+// tool) is falling behind or disconnected. Postgres keeps the WAL a slot
+// still needs on disk, so a lagging slot grows disk usage.
+//
+// A slot that Postgres has invalidated, for example after it kept more
+// WAL than Postgres allows, keeps reporting lag but holds no disk, and
+// its client cannot resume from it. Such a slot has no values in
+// `/metrics/postgres-replication-slot-retained-wal`.
+//
+// Returns one time series per slot, labeled `slotName`, in `bytes`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-replication-slot-lag (the `GetPostgresReplicationSlotLag` operationId).
+func (c *ClientWithResponses) GetPostgresReplicationSlotLagWithResponse(ctx context.Context, params *GetPostgresReplicationSlotLagParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotLagResponse, error) {
+	rsp, err := c.GetPostgresReplicationSlotLag(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresReplicationSlotLagResponse(rsp)
+}
+
+// GetPostgresReplicationSlotRetainedWalWithResponse Get logical replication slot retained WAL
+//
+// Get the bytes of write-ahead log (WAL) each logical replication slot
+// keeps on disk, for one Postgres database. Postgres cannot remove WAL
+// that a slot still needs, so a slot whose client is disconnected or
+// falling behind grows this value and the database's disk usage with
+// it.
+//
+// A slot that Postgres has invalidated, for example after it kept more
+// WAL than Postgres allows, has no values here: it holds no disk, and
+// its client cannot resume from it.
+//
+// Returns one time series per slot, labeled `slotName`, in `bytes`.
+// Temporary slots that Postgres creates to copy tables for a new
+// subscription are not included. Query one Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-replication-slot-retained-wal (the `GetPostgresReplicationSlotRetainedWal` operationId).
+func (c *ClientWithResponses) GetPostgresReplicationSlotRetainedWalWithResponse(ctx context.Context, params *GetPostgresReplicationSlotRetainedWalParams, reqEditors ...RequestEditorFn) (*GetPostgresReplicationSlotRetainedWalResponse, error) {
+	rsp, err := c.GetPostgresReplicationSlotRetainedWal(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresReplicationSlotRetainedWalResponse(rsp)
+}
+
+// GetPostgresTransactionIdExhaustionWithResponse Get transaction ID exhaustion
+//
+// Get the age of the oldest unfrozen transaction ID in a Postgres
+// instance, as a whole-number percentage of 2 billion transaction IDs.
+// Postgres stops accepting writes at about 107, shortly before
+// transaction ID wraparound. Vacuum freezes old rows to bring the value
+// back down.
+//
+// Returns one time series with no labels, in `unitless` percent, for
+// the database with the oldest unfrozen transaction ID. Query one
+// Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-transaction-id-exhaustion (the `GetPostgresTransactionIdExhaustion` operationId).
+func (c *ClientWithResponses) GetPostgresTransactionIdExhaustionWithResponse(ctx context.Context, params *GetPostgresTransactionIdExhaustionParams, reqEditors ...RequestEditorFn) (*GetPostgresTransactionIdExhaustionResponse, error) {
+	rsp, err := c.GetPostgresTransactionIdExhaustion(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresTransactionIdExhaustionResponse(rsp)
+}
+
+// GetPostgresTransactionIdExhaustionLimitWithResponse Get transaction ID exhaustion limit
+//
+// Get the transaction ID exhaustion percentage at which Postgres forces
+// an autovacuum to prevent wraparound (`autovacuum_freeze_max_age`), on
+// the same scale as `/metrics/postgres-transaction-id-exhaustion`.
+// Exhaustion that stays above this limit means vacuum is not keeping
+// up.
+//
+// Returns one time series with no labels, in `unitless` percent.
+// Query one Postgres ID at a time.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /metrics/postgres-transaction-id-exhaustion-limit (the `GetPostgresTransactionIdExhaustionLimit` operationId).
+func (c *ClientWithResponses) GetPostgresTransactionIdExhaustionLimitWithResponse(ctx context.Context, params *GetPostgresTransactionIdExhaustionLimitParams, reqEditors ...RequestEditorFn) (*GetPostgresTransactionIdExhaustionLimitResponse, error) {
+	rsp, err := c.GetPostgresTransactionIdExhaustionLimit(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostgresTransactionIdExhaustionLimitResponse(rsp)
+}
+
 // GetReplicationLagWithResponse Get replica lag
 //
-// Get seconds of replica lag of a Postgres replica.
+// Get the seconds each read replica of a Postgres database is behind
+// its primary. Pass the primary's ID. Returns one time series per read
+// replica, labeled `host` with the replica's ID. High availability
+// standbys are not included.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -65653,6 +67305,7 @@ func (c *ClientWithResponses) ExposeSandboxPortWithResponse(ctx context.Context,
 // ConnectSandboxRunWithBodyWithResponse Create a connect token for a sandbox run
 //
 // Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -65668,6 +67321,7 @@ func (c *ClientWithResponses) ConnectSandboxRunWithBodyWithResponse(ctx context.
 // ConnectSandboxRunWithResponse Create a connect token for a sandbox run
 //
 // Create a short-lived connect token for a command run in this sandbox. Send the command to the URL in the response, using the token as the bearer token. The token authorizes only the requested operation.
+// A `session` opens a WebSocket at `uri`, using the `wss` scheme, with the `render.sandbox-exec.v1` subprotocol. The command runs while the connection stays open, and the caller can write to its stdin, close stdin, and send it signals. Closing the connection kills the command. A sandbox that started before sessions were available answers the upgrade with 501; recreate it to use sessions.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75750,6 +77404,13 @@ func ParseDeleteHostedRepoResponse(rsp *http.Response) (*DeleteHostedRepoRespons
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest N429RateLimit
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -79379,6 +81040,286 @@ func ParseGetMemoryTargetResponse(rsp *http.Response) (*GetMemoryTargetResponse,
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresDatabaseSizeResponse parses an HTTP response from a GetPostgresDatabaseSizeWithResponse call
+func ParseGetPostgresDatabaseSizeResponse(rsp *http.Response) (*GetPostgresDatabaseSizeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresDatabaseSizeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresLoadResponse parses an HTTP response from a GetPostgresLoadWithResponse call
+func ParseGetPostgresLoadResponse(rsp *http.Response) (*GetPostgresLoadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresLoadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresReplicationSlotActiveResponse parses an HTTP response from a GetPostgresReplicationSlotActiveWithResponse call
+func ParseGetPostgresReplicationSlotActiveResponse(rsp *http.Response) (*GetPostgresReplicationSlotActiveResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresReplicationSlotActiveResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresReplicationSlotLagResponse parses an HTTP response from a GetPostgresReplicationSlotLagWithResponse call
+func ParseGetPostgresReplicationSlotLagResponse(rsp *http.Response) (*GetPostgresReplicationSlotLagResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresReplicationSlotLagResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresReplicationSlotRetainedWalResponse parses an HTTP response from a GetPostgresReplicationSlotRetainedWalWithResponse call
+func ParseGetPostgresReplicationSlotRetainedWalResponse(rsp *http.Response) (*GetPostgresReplicationSlotRetainedWalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresReplicationSlotRetainedWalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresTransactionIdExhaustionResponse parses an HTTP response from a GetPostgresTransactionIdExhaustionWithResponse call
+func ParseGetPostgresTransactionIdExhaustionResponse(rsp *http.Response) (*GetPostgresTransactionIdExhaustionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresTransactionIdExhaustionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500InternalServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostgresTransactionIdExhaustionLimitResponse parses an HTTP response from a GetPostgresTransactionIdExhaustionLimitWithResponse call
+func ParseGetPostgresTransactionIdExhaustionLimitResponse(rsp *http.Response) (*GetPostgresTransactionIdExhaustionLimitResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostgresTransactionIdExhaustionLimitResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest externalRef14.Metrics200Response
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest N400BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest N500InternalServerError

@@ -13,6 +13,7 @@ import (
 // Defines values for ExecutionOperation.
 const (
 	Download ExecutionOperation = "download"
+	Session  ExecutionOperation = "session"
 	Stream   ExecutionOperation = "stream"
 	Sync     ExecutionOperation = "sync"
 	Upload   ExecutionOperation = "upload"
@@ -22,6 +23,8 @@ const (
 func (e ExecutionOperation) Valid() bool {
 	switch e {
 	case Download:
+		return true
+	case Session:
 		return true
 	case Stream:
 		return true
@@ -515,7 +518,7 @@ type SandboxConnectResponse struct {
 	// Example: 2026-07-10T12:00:00Z
 	ExpiresAt time.Time `json:"expiresAt"`
 
-	// Method The HTTP method to use when sending the request to `uri`.
+	// Method The HTTP method to use when sending the request to `uri`. A `session` is a WebSocket upgrade, so it is `GET`.
 	//
 	// Example: POST
 	Method string `json:"method"`

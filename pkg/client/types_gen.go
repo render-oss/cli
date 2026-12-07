@@ -79,6 +79,7 @@ const (
 	CreateProjectEvent                 AuditLogEvent = "CreateProjectEvent"
 	CreateRedisEvent                   AuditLogEvent = "CreateRedisEvent"
 	CreateSSOConnectionEvent           AuditLogEvent = "CreateSSOConnectionEvent"
+	CreateSandboxCredentialEvent       AuditLogEvent = "CreateSandboxCredentialEvent"
 	CreateSavedSearchEvent             AuditLogEvent = "CreateSavedSearchEvent"
 	CreateServerDiskEvent              AuditLogEvent = "CreateServerDiskEvent"
 	CreateServerEvent                  AuditLogEvent = "CreateServerEvent"
@@ -96,6 +97,7 @@ const (
 	DeleteProjectEvent                 AuditLogEvent = "DeleteProjectEvent"
 	DeleteRedisEvent                   AuditLogEvent = "DeleteRedisEvent"
 	DeleteSSOConnectionEvent           AuditLogEvent = "DeleteSSOConnectionEvent"
+	DeleteSandboxCredentialEvent       AuditLogEvent = "DeleteSandboxCredentialEvent"
 	DeleteSavedSearchEvent             AuditLogEvent = "DeleteSavedSearchEvent"
 	DeleteServerDiskEvent              AuditLogEvent = "DeleteServerDiskEvent"
 	DeleteServerEvent                  AuditLogEvent = "DeleteServerEvent"
@@ -119,6 +121,7 @@ const (
 	RemoveOrgMemberEvent               AuditLogEvent = "RemoveOrgMemberEvent"
 	RemoveUserFromTeamEvent            AuditLogEvent = "RemoveUserFromTeamEvent"
 	RestoreDiskSnapshotEvent           AuditLogEvent = "RestoreDiskSnapshotEvent"
+	RestoreSandboxCredentialEvent      AuditLogEvent = "RestoreSandboxCredentialEvent"
 	ResumePostgresEvent                AuditLogEvent = "ResumePostgresEvent"
 	ResumeServiceEvent                 AuditLogEvent = "ResumeServiceEvent"
 	RevokeOAuthAccessEvent             AuditLogEvent = "RevokeOAuthAccessEvent"
@@ -134,6 +137,7 @@ const (
 	UpdateOrgPaymentMethodEvent        AuditLogEvent = "UpdateOrgPaymentMethodEvent"
 	UpdateOtelIntegrationEvent         AuditLogEvent = "UpdateOtelIntegrationEvent"
 	UpdateSSOConnectionEvent           AuditLogEvent = "UpdateSSOConnectionEvent"
+	UpdateSandboxCredentialEvent       AuditLogEvent = "UpdateSandboxCredentialEvent"
 	UpdateServiceBuildSourceEvent      AuditLogEvent = "UpdateServiceBuildSourceEvent"
 	UpdateServiceNameEvent             AuditLogEvent = "UpdateServiceNameEvent"
 	UpdateWebhookEvent                 AuditLogEvent = "UpdateWebhookEvent"
@@ -196,6 +200,8 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case CreateSSOConnectionEvent:
 		return true
+	case CreateSandboxCredentialEvent:
+		return true
 	case CreateSavedSearchEvent:
 		return true
 	case CreateServerDiskEvent:
@@ -229,6 +235,8 @@ func (e AuditLogEvent) Valid() bool {
 	case DeleteRedisEvent:
 		return true
 	case DeleteSSOConnectionEvent:
+		return true
+	case DeleteSandboxCredentialEvent:
 		return true
 	case DeleteSavedSearchEvent:
 		return true
@@ -276,6 +284,8 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case RestoreDiskSnapshotEvent:
 		return true
+	case RestoreSandboxCredentialEvent:
+		return true
 	case ResumePostgresEvent:
 		return true
 	case ResumeServiceEvent:
@@ -305,6 +315,8 @@ func (e AuditLogEvent) Valid() bool {
 	case UpdateOtelIntegrationEvent:
 		return true
 	case UpdateSSOConnectionEvent:
+		return true
+	case UpdateSandboxCredentialEvent:
 		return true
 	case UpdateServiceBuildSourceEvent:
 		return true
@@ -5013,6 +5025,111 @@ type GetMemoryTargetParams struct {
 
 	// Region The region to query when querying by `project` or `environment`. Required when the project's or environment's resources are in more than one region
 	Region *externalRef14.RegionQueryParam `form:"region,omitempty" json:"region,omitempty"`
+}
+
+// GetPostgresDatabaseSizeParams defines parameters for GetPostgresDatabaseSize.
+type GetPostgresDatabaseSizeParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresLoadParams defines parameters for GetPostgresLoad.
+type GetPostgresLoadParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresReplicationSlotActiveParams defines parameters for GetPostgresReplicationSlotActive.
+type GetPostgresReplicationSlotActiveParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresReplicationSlotLagParams defines parameters for GetPostgresReplicationSlotLag.
+type GetPostgresReplicationSlotLagParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresReplicationSlotRetainedWalParams defines parameters for GetPostgresReplicationSlotRetainedWal.
+type GetPostgresReplicationSlotRetainedWalParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresTransactionIdExhaustionParams defines parameters for GetPostgresTransactionIdExhaustion.
+type GetPostgresTransactionIdExhaustionParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
+}
+
+// GetPostgresTransactionIdExhaustionLimitParams defines parameters for GetPostgresTransactionIdExhaustionLimit.
+type GetPostgresTransactionIdExhaustionLimitParams struct {
+	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
+	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
+	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// ResolutionSeconds The resolution of the returned data
+	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
+
+	// Resource Postgres ID to query. When multiple resource query params are provided, they are ORed together
+	Resource *externalRef14.PostgresResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
 }
 
 // GetReplicationLagParams defines parameters for GetReplicationLag.
