@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Updated Go to 1.27.5
+
 ## [2.41.1] - 2026-12-03
 
 ### Fixed
