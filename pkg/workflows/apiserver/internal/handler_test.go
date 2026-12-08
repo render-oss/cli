@@ -198,6 +198,14 @@ func TestGetTaskRun(t *testing.T) {
 	require.Equal(t, rawOutput, got.Results)
 }
 
+func TestGetTaskRunMissing(t *testing.T) {
+	s := store.NewTaskStore()
+
+	got := internal.GetTaskRun(s, "tr-missing")
+
+	require.Nil(t, got)
+}
+
 func TestGetTaskRunEvents(t *testing.T) {
 	result, err := json.Marshal([]interface{}{"result"})
 	require.NoError(t, err)

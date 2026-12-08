@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"testing"
@@ -9,8 +10,40 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/render-oss/cli/pkg/workflows/logs"
 	"github.com/render-oss/cli/pkg/workflows/store"
+	"github.com/render-oss/cli/pkg/workflows/taskserver"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMissingTaskRunReturnsHTTP404(t *testing.T) {
+	priorStore := store.NewTaskStore()
+	priorStore.SetTasks([]taskserver.Task{{Name: "test"}})
+	staleRun := priorStore.StartTaskRun("test", []byte(`[]`), nil)
+
+	// A restarted local server has a new store, so the previous run is absent.
+	handler := NewHandler(nil, store.NewTaskStore(), logs.NewLogStore(), &websocket.Upgrader{})
+	server, err := Start(handler, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+
+	_, port, err := net.SplitHostPort(server.Addr)
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+server.Addr+"/v1/task-runs/"+staleRun.ID, nil)
+	require.NoError(t, err)
+	req.Host = net.JoinHostPort("localhost", port)
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	response, err := client.Do(req)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, response.Body.Close()) }()
+	require.Equal(t, http.StatusNotFound, response.StatusCode)
+	require.Equal(t, "application/json", response.Header.Get("Content-Type"))
+
+	var body struct {
+		Message string `json:"message"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
+	require.Equal(t, "task run not found", body.Message)
+}
 
 func TestStartValidatesLocalRequests(t *testing.T) {
 	handler := NewHandler(nil, store.NewTaskStore(), logs.NewLogStore(), &websocket.Upgrader{})
