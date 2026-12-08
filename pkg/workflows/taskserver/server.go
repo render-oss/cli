@@ -39,7 +39,8 @@ type DurableBackend interface {
 	StepInlineStart(ctx context.Context, req StepStartRequest) (PostStepInlineStartResponseObject, error)
 	StepInlineAttempt(ctx context.Context, req StepAttemptRequest) (PostStepInlineAttemptResponseObject, error)
 	StepInlineComplete(ctx context.Context, req StepCompleteRequest) (PostStepInlineCompleteResponseObject, error)
-	StepWait(ctx context.Context, req WaitRequest) (PostStepWaitResponseObject, error)
+	StepSleep(ctx context.Context, req SleepRequest) (PostStepSleepResponseObject, error)
+	Wait(ctx context.Context, req WaitTargetsRequest) (PostWaitResponseObject, error)
 }
 
 // NewHandler builds the socket handler for one process. durable is nil for
@@ -156,16 +157,18 @@ func (h *ServerHandler) PostStepInlineComplete(ctx context.Context, params PostS
 	return h.Durable.StepInlineComplete(ctx, *params.Body)
 }
 
-// PostStepSleep answers 400 until local dev supports ctx.sleep.
 func (h *ServerHandler) PostStepSleep(ctx context.Context, params PostStepSleepRequestObject) (PostStepSleepResponseObject, error) {
-	return PostStepSleep400Response{}, nil
+	if h.Durable == nil {
+		return PostStepSleep400Response{}, nil
+	}
+	return h.Durable.StepSleep(ctx, *params.Body)
 }
 
-func (h *ServerHandler) PostStepWait(ctx context.Context, params PostStepWaitRequestObject) (PostStepWaitResponseObject, error) {
+func (h *ServerHandler) PostWait(ctx context.Context, params PostWaitRequestObject) (PostWaitResponseObject, error) {
 	if h.Durable == nil {
-		return PostStepWait400Response{}, nil
+		return PostWait400Response{}, nil
 	}
-	return h.Durable.StepWait(ctx, *params.Body)
+	return h.Durable.Wait(ctx, *params.Body)
 }
 
 func validateTasks(tasks []Task) error {

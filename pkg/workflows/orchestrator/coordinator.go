@@ -55,6 +55,12 @@ type Coordinator struct {
 
 	// recoveryDelay is the pause before replaying a crashed workflow attempt.
 	recoveryDelay time.Duration
+	// sleepTimer schedules the wake of a workflow run paused on a sleep.
+	sleepTimer func(d time.Duration, wake func())
+
+	// waits holds what each paused workflow run waits on, by run ID.
+	waits   map[string]suspendSignal
+	waitsMu sync.Mutex
 }
 
 type CoordinatorOption func(*Coordinator)
@@ -64,6 +70,14 @@ type CoordinatorOption func(*Coordinator)
 func WithRecoveryDelay(d time.Duration) CoordinatorOption {
 	return func(c *Coordinator) {
 		c.recoveryDelay = d
+	}
+}
+
+// WithSleepTimer overrides how a workflow run paused on a sleep schedules its
+// wake. Tests use it to fire wakes without waiting out the sleep.
+func WithSleepTimer(afterFunc func(d time.Duration, wake func())) CoordinatorOption {
+	return func(c *Coordinator) {
+		c.sleepTimer = afterFunc
 	}
 }
 
@@ -95,7 +109,9 @@ func NewCoordinator(ctx context.Context, store *store.TaskStore, sdkExec sdkExec
 		statusReporter:  statusReporter,
 		topLevelContext: ctx,
 		activeRuns:      make(map[string]*activeRunEntry),
+		waits:           make(map[string]suspendSignal),
 		recoveryDelay:   defaultRecoveryDelay,
+		sleepTimer:      func(d time.Duration, wake func()) { time.AfterFunc(d, wake) },
 	}
 	for _, opt := range opts {
 		opt(coordinator)
@@ -423,7 +439,7 @@ func (c *Coordinator) PopulateTasks(ctx context.Context) ([]*store.Task, error) 
 // A root task run sitting in TaskRunStatusPending between retries has no
 // activeRuns entry (the previous attempt's entry was removed when it failed
 // and the next attempt hasn't launched yet). The same holds for a workflow
-// that is paused on a child. In those cases we mark the run
+// that is paused on a child or a sleep. In those cases we mark the run
 // canceled directly; scheduleRetry's post-sleep status check and
 // launchTask's MarkRunningTaskRun will see this and skip the relaunch.
 func (c *Coordinator) CancelTaskRun(taskRunID string) error {

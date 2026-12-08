@@ -60,7 +60,7 @@ func TestPostRegisterTasks(t *testing.T) {
 
 func TestStepRoutesRequireAWorkflow(t *testing.T) {
 	h := &taskserver.ServerHandler{}
-	for _, path := range []string{"/step-inline/start", "/step-inline/attempt", "/step-inline/complete", "/step-sleep", "/step-wait"} {
+	for _, path := range []string{"/step-inline/start", "/step-inline/attempt", "/step-inline/complete", "/step-sleep", "/wait"} {
 		t.Run(path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader([]byte(`{}`)))

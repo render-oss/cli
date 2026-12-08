@@ -32,16 +32,11 @@ const (
 	WorkflowStepLimitExceeded LimitErrorCode = "workflow_step_limit_exceeded"
 )
 
-// Defines values for SleepResponseAction.
-const (
-	SleepResponseActionProceed    SleepResponseAction = "proceed"
-	SleepResponseActionSuspending SleepResponseAction = "suspending"
-)
-
 // Defines values for StepConflictErrorCode.
 const (
-	MissingStart StepConflictErrorCode = "missing_start"
-	RunCancelled StepConflictErrorCode = "run_cancelled"
+	AttemptConflict StepConflictErrorCode = "attempt_conflict"
+	MissingStart    StepConflictErrorCode = "missing_start"
+	RunCancelled    StepConflictErrorCode = "run_cancelled"
 )
 
 // Defines values for TaskErrorReason.
@@ -53,10 +48,10 @@ const (
 	TaskErrorReasonWorkflowStepLimitExceeded TaskErrorReason = "workflow_step_limit_exceeded"
 )
 
-// Defines values for WaitResponseAction.
+// Defines values for WaitTargetsResponseAction.
 const (
-	WaitResponseActionDone       WaitResponseAction = "done"
-	WaitResponseActionSuspending WaitResponseAction = "suspending"
+	WaitTargetsResponseActionProceed    WaitTargetsResponseAction = "proceed"
+	WaitTargetsResponseActionSuspending WaitTargetsResponseAction = "suspending"
 )
 
 // CallbackRequest defines model for CallbackRequest.
@@ -153,7 +148,7 @@ type RunSubtaskRequest struct {
 	// CreatedAt Caller-pinned creation time, as an RFC 3339 timestamp, recording when the caller created the subtask.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 
-	// IdempotencyKey Deduplicates subtask creation across retries. The SDK generates this once per logical subtask call and resends the same value on every retry, so a retried submission resolves to the original subtask instead of creating a duplicate.
+	// IdempotencyKey Deduplicates subtask creation across retries. The SDK generates this once per logical subtask call and resends the same value on every retry, so a retried submission resolves to the original subtask instead of creating a duplicate. Not allowed when the caller is a flow: renderd derives the key from step_key instead.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 	Input          *[]byte `json:"input,omitempty"`
 
@@ -169,21 +164,12 @@ type RunSubtaskResponse struct {
 
 // SleepRequest defines model for SleepRequest.
 type SleepRequest struct {
-	// DurationMs The requested duration. Recorded as the step's input.
+	// DurationMs The requested duration, from 5 seconds to 30 days. Recorded as the step's input.
 	DurationMs int64 `json:"duration_ms"`
 
 	// StepKey Identifies a step within its run.
 	StepKey StepKey `json:"step_key"`
 }
-
-// SleepResponse defines model for SleepResponse.
-type SleepResponse struct {
-	// Action proceed: the wake time has passed and the sleep is recorded complete; continue. suspending: the attempt is being suspended and the process will be stopped; stop and wait.
-	Action SleepResponseAction `json:"action"`
-}
-
-// SleepResponseAction proceed: the wake time has passed and the sleep is recorded complete; continue. suspending: the attempt is being suspended and the process will be stopped; stop and wait.
-type SleepResponseAction string
 
 // StepAttempt A failed attempt of an inline step, matching the step-history proto.
 type StepAttempt struct {
@@ -202,15 +188,19 @@ type StepAttempt struct {
 
 // StepAttemptData defines model for StepAttemptData.
 type StepAttemptData struct {
-	WorkflowAttempt int `json:"workflow_attempt"`
+	// WorkflowAttempt Optional workflow attempt metadata. Must not exceed the current workflow attempt; the server records the current attempt regardless of the supplied value.
+	WorkflowAttempt *int `json:"workflow_attempt,omitempty"`
 }
 
 // StepAttemptRecord defines model for StepAttemptRecord.
 type StepAttemptRecord struct {
 	// Attempt The inline step's attempt number. Continues across workflow attempts.
-	Attempt   int        `json:"attempt"`
-	EndedAt   time.Time  `json:"ended_at"`
-	Error     StepError  `json:"error"`
+	Attempt int       `json:"attempt"`
+	EndedAt time.Time `json:"ended_at"`
+	Error   StepError `json:"error"`
+
+	// RetryAt When the SDK plans to start the next attempt.
+	RetryAt   *time.Time `json:"retry_at,omitempty"`
 	StartedAt *time.Time `json:"started_at,omitempty"`
 
 	// StepKey Identifies a step within its run.
@@ -221,8 +211,11 @@ type StepAttemptRecord struct {
 // StepAttemptRequest defines model for StepAttemptRequest.
 type StepAttemptRequest struct {
 	// Attempt The inline step's attempt number.
-	Attempt   int        `json:"attempt"`
-	Error     StepError  `json:"error"`
+	Attempt int       `json:"attempt"`
+	Error   StepError `json:"error"`
+
+	// RetryAt When the SDK will start the next attempt.
+	RetryAt   *time.Time `json:"retry_at,omitempty"`
 	StartedAt *time.Time `json:"started_at,omitempty"`
 
 	// StepKey Identifies a step within its run.
@@ -293,7 +286,7 @@ type StepOutcome struct {
 
 // StepRecord defines model for StepRecord.
 type StepRecord struct {
-	// ChildRunId Detached steps only.
+	// ChildRunId Invoked steps only.
 	ChildRunId *string `json:"child_run_id,omitempty"`
 
 	// CompletedAt Absent while the step is open. A step is finished exactly when this is set.
@@ -311,7 +304,7 @@ type StepRecord struct {
 	// TaskName Empty for a sleep.
 	TaskName *string `json:"task_name,omitempty"`
 
-	// Type inline | detached | sleep. An unknown value is a determinism error.
+	// Type inline | invoked | sleep. An unknown value is a determinism error.
 	Type string `json:"type"`
 
 	// WakeAt Sleep steps only.
@@ -421,22 +414,40 @@ type Tasks struct {
 	Tasks []Task `json:"tasks"`
 }
 
-// WaitRequest defines model for WaitRequest.
-type WaitRequest struct {
-	ChildRunId string `json:"child_run_id"`
-	Seq        int    `json:"seq"`
+// WaitTarget defines model for WaitTarget.
+type WaitTarget struct {
+	// StepKey Identifies a step within its run.
+	StepKey StepKey `json:"step_key"`
 }
 
-// WaitResponse defines model for WaitResponse.
-type WaitResponse struct {
-	// Action done: the child finished and its result is set. suspending: stop and wait.
-	Action   WaitResponseAction `json:"action"`
-	Complete *TaskComplete      `json:"complete,omitempty"`
-	Error    *TaskError         `json:"error,omitempty"`
+// WaitTargetResult defines model for WaitTargetResult.
+type WaitTargetResult struct {
+	// Resolved Whether the step is complete.
+	Resolved bool `json:"resolved"`
+
+	// Result A step's output, or the error it failed with.
+	Result *StepResult `json:"result,omitempty"`
+
+	// StepKey Identifies a step within its run.
+	StepKey StepKey `json:"step_key"`
 }
 
-// WaitResponseAction done: the child finished and its result is set. suspending: stop and wait.
-type WaitResponseAction string
+// WaitTargetsRequest defines model for WaitTargetsRequest.
+type WaitTargetsRequest struct {
+	Targets []WaitTarget `json:"targets"`
+}
+
+// WaitTargetsResponse defines model for WaitTargetsResponse.
+type WaitTargetsResponse struct {
+	// Action proceed: a signal was delivered on at least one target; continue with the delivered ones. suspending: the attempt is being suspended and the process will be stopped; stop and wait.
+	Action WaitTargetsResponseAction `json:"action"`
+
+	// Results One result per requested target, in request order.
+	Results []WaitTargetResult `json:"results"`
+}
+
+// WaitTargetsResponseAction proceed: a signal was delivered on at least one target; continue with the delivered ones. suspending: the attempt is being suspended and the process will be stopped; stop and wait.
+type WaitTargetsResponseAction string
 
 // GetInputParams defines parameters for GetInput.
 type GetInputParams struct {
@@ -474,8 +485,8 @@ type PostStepInlineStartJSONRequestBody = StepStartRequest
 // PostStepSleepJSONRequestBody defines body for PostStepSleep for application/json ContentType.
 type PostStepSleepJSONRequestBody = SleepRequest
 
-// PostStepWaitJSONRequestBody defines body for PostStepWait for application/json ContentType.
-type PostStepWaitJSONRequestBody = WaitRequest
+// PostWaitJSONRequestBody defines body for PostWait for application/json ContentType.
+type PostWaitJSONRequestBody = WaitTargetsRequest
 
 // RequestEditorFn  is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -593,10 +604,10 @@ type ClientInterface interface {
 
 	PostStepSleep(ctx context.Context, body PostStepSleepJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PostStepWaitWithBody request with any body
-	PostStepWaitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// PostWaitWithBody request with any body
+	PostWaitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	PostStepWait(ctx context.Context, body PostStepWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	PostWait(ctx context.Context, body PostWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 func (c *Client) PostCallbackWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -803,8 +814,8 @@ func (c *Client) PostStepSleep(ctx context.Context, body PostStepSleepJSONReques
 	return c.Client.Do(req)
 }
 
-func (c *Client) PostStepWaitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPostStepWaitRequestWithBody(c.Server, contentType, body)
+func (c *Client) PostWaitWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostWaitRequestWithBody(c.Server, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -815,8 +826,8 @@ func (c *Client) PostStepWaitWithBody(ctx context.Context, contentType string, b
 	return c.Client.Do(req)
 }
 
-func (c *Client) PostStepWait(ctx context.Context, body PostStepWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPostStepWaitRequest(c.Server, body)
+func (c *Client) PostWait(ctx context.Context, body PostWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostWaitRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1228,19 +1239,19 @@ func NewPostStepSleepRequestWithBody(server string, contentType string, body io.
 	return req, nil
 }
 
-// NewPostStepWaitRequest calls the generic PostStepWait builder with application/json body
-func NewPostStepWaitRequest(server string, body PostStepWaitJSONRequestBody) (*http.Request, error) {
+// NewPostWaitRequest calls the generic PostWait builder with application/json body
+func NewPostWaitRequest(server string, body PostWaitJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewPostStepWaitRequestWithBody(server, "application/json", bodyReader)
+	return NewPostWaitRequestWithBody(server, "application/json", bodyReader)
 }
 
-// NewPostStepWaitRequestWithBody generates requests for PostStepWait with any type of body
-func NewPostStepWaitRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+// NewPostWaitRequestWithBody generates requests for PostWait with any type of body
+func NewPostWaitRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -1248,7 +1259,7 @@ func NewPostStepWaitRequestWithBody(server string, contentType string, body io.R
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/step-wait")
+	operationPath := fmt.Sprintf("/wait")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1354,10 +1365,10 @@ type ClientWithResponsesInterface interface {
 
 	PostStepSleepWithResponse(ctx context.Context, body PostStepSleepJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepSleepResponse, error)
 
-	// PostStepWaitWithBodyWithResponse request with any body
-	PostStepWaitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepWaitResponse, error)
+	// PostWaitWithBodyWithResponse request with any body
+	PostWaitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostWaitResponse, error)
 
-	PostStepWaitWithResponse(ctx context.Context, body PostStepWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepWaitResponse, error)
+	PostWaitWithResponse(ctx context.Context, body PostWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*PostWaitResponse, error)
 }
 
 type PostCallbackResponse struct {
@@ -1547,7 +1558,6 @@ func (r PostStepInlineStartResponse) StatusCode() int {
 type PostStepSleepResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *SleepResponse
 	JSON409      *StepConflictError
 	JSON422      *LimitError
 }
@@ -1568,15 +1578,14 @@ func (r PostStepSleepResponse) StatusCode() int {
 	return 0
 }
 
-type PostStepWaitResponse struct {
+type PostWaitResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *WaitResponse
-	JSON409      *StepConflictError
+	JSON200      *WaitTargetsResponse
 }
 
 // Status returns HTTPResponse.Status
-func (r PostStepWaitResponse) Status() string {
+func (r PostWaitResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -1584,7 +1593,7 @@ func (r PostStepWaitResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r PostStepWaitResponse) StatusCode() int {
+func (r PostWaitResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -1736,21 +1745,21 @@ func (c *ClientWithResponses) PostStepSleepWithResponse(ctx context.Context, bod
 	return ParsePostStepSleepResponse(rsp)
 }
 
-// PostStepWaitWithBodyWithResponse request with arbitrary body returning *PostStepWaitResponse
-func (c *ClientWithResponses) PostStepWaitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepWaitResponse, error) {
-	rsp, err := c.PostStepWaitWithBody(ctx, contentType, body, reqEditors...)
+// PostWaitWithBodyWithResponse request with arbitrary body returning *PostWaitResponse
+func (c *ClientWithResponses) PostWaitWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostWaitResponse, error) {
+	rsp, err := c.PostWaitWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParsePostStepWaitResponse(rsp)
+	return ParsePostWaitResponse(rsp)
 }
 
-func (c *ClientWithResponses) PostStepWaitWithResponse(ctx context.Context, body PostStepWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepWaitResponse, error) {
-	rsp, err := c.PostStepWait(ctx, body, reqEditors...)
+func (c *ClientWithResponses) PostWaitWithResponse(ctx context.Context, body PostWaitJSONRequestBody, reqEditors ...RequestEditorFn) (*PostWaitResponse, error) {
+	rsp, err := c.PostWait(ctx, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParsePostStepWaitResponse(rsp)
+	return ParsePostWaitResponse(rsp)
 }
 
 // ParsePostCallbackResponse parses an HTTP response from a PostCallbackWithResponse call
@@ -2025,13 +2034,6 @@ func ParsePostStepSleepResponse(rsp *http.Response) (*PostStepSleepResponse, err
 	}
 
 	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SleepResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest StepConflictError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2051,33 +2053,26 @@ func ParsePostStepSleepResponse(rsp *http.Response) (*PostStepSleepResponse, err
 	return response, nil
 }
 
-// ParsePostStepWaitResponse parses an HTTP response from a PostStepWaitWithResponse call
-func ParsePostStepWaitResponse(rsp *http.Response) (*PostStepWaitResponse, error) {
+// ParsePostWaitResponse parses an HTTP response from a PostWaitWithResponse call
+func ParsePostWaitResponse(rsp *http.Response) (*PostWaitResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &PostStepWaitResponse{
+	response := &PostWaitResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WaitResponse
+		var dest WaitTargetsResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest StepConflictError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
 
 	}
 
@@ -2113,9 +2108,9 @@ type ServerInterface interface {
 	// Sleep a workflow for a duration
 	// (POST /step-sleep)
 	PostStepSleep(w http.ResponseWriter, r *http.Request)
-	// Wait for a detached subtask to finish
-	// (POST /step-wait)
-	PostStepWait(w http.ResponseWriter, r *http.Request)
+	// Block a workflow on the steps it is waiting for
+	// (POST /wait)
+	PostWait(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -2176,9 +2171,9 @@ func (_ Unimplemented) PostStepSleep(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Wait for a detached subtask to finish
-// (POST /step-wait)
-func (_ Unimplemented) PostStepWait(w http.ResponseWriter, r *http.Request) {
+// Block a workflow on the steps it is waiting for
+// (POST /wait)
+func (_ Unimplemented) PostWait(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2346,11 +2341,11 @@ func (siw *ServerInterfaceWrapper) PostStepSleep(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// PostStepWait operation middleware
-func (siw *ServerInterfaceWrapper) PostStepWait(w http.ResponseWriter, r *http.Request) {
+// PostWait operation middleware
+func (siw *ServerInterfaceWrapper) PostWait(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostStepWait(w, r)
+		siw.Handler.PostWait(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2501,7 +2496,7 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/step-sleep", wrapper.PostStepSleep)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/step-wait", wrapper.PostStepWait)
+		r.Post(options.BaseURL+"/wait", wrapper.PostWait)
 	})
 
 	return r
@@ -2891,13 +2886,12 @@ type PostStepSleepResponseObject interface {
 	VisitPostStepSleepResponse(w http.ResponseWriter) error
 }
 
-type PostStepSleep200JSONResponse SleepResponse
+type PostStepSleep200Response struct {
+}
 
-func (response PostStepSleep200JSONResponse) VisitPostStepSleepResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
+func (response PostStepSleep200Response) VisitPostStepSleepResponse(w http.ResponseWriter) error {
 	w.WriteHeader(200)
-
-	return json.NewEncoder(w).Encode(response)
+	return nil
 }
 
 type PostStepSleep400Response struct {
@@ -2942,52 +2936,43 @@ func (response PostStepSleep503Response) VisitPostStepSleepResponse(w http.Respo
 	return nil
 }
 
-type PostStepWaitRequestObject struct {
-	Body *PostStepWaitJSONRequestBody
+type PostWaitRequestObject struct {
+	Body *PostWaitJSONRequestBody
 }
 
-type PostStepWaitResponseObject interface {
-	VisitPostStepWaitResponse(w http.ResponseWriter) error
+type PostWaitResponseObject interface {
+	VisitPostWaitResponse(w http.ResponseWriter) error
 }
 
-type PostStepWait200JSONResponse WaitResponse
+type PostWait200JSONResponse WaitTargetsResponse
 
-func (response PostStepWait200JSONResponse) VisitPostStepWaitResponse(w http.ResponseWriter) error {
+func (response PostWait200JSONResponse) VisitPostWaitResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 
 	return json.NewEncoder(w).Encode(response)
 }
 
-type PostStepWait400Response struct {
+type PostWait400Response struct {
 }
 
-func (response PostStepWait400Response) VisitPostStepWaitResponse(w http.ResponseWriter) error {
+func (response PostWait400Response) VisitPostWaitResponse(w http.ResponseWriter) error {
 	w.WriteHeader(400)
 	return nil
 }
 
-type PostStepWait409JSONResponse StepConflictError
-
-func (response PostStepWait409JSONResponse) VisitPostStepWaitResponse(w http.ResponseWriter) error {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-
-	return json.NewEncoder(w).Encode(response)
+type PostWait500Response struct {
 }
 
-type PostStepWait500Response struct {
-}
-
-func (response PostStepWait500Response) VisitPostStepWaitResponse(w http.ResponseWriter) error {
+func (response PostWait500Response) VisitPostWaitResponse(w http.ResponseWriter) error {
 	w.WriteHeader(500)
 	return nil
 }
 
-type PostStepWait503Response struct {
+type PostWait503Response struct {
 }
 
-func (response PostStepWait503Response) VisitPostStepWaitResponse(w http.ResponseWriter) error {
+func (response PostWait503Response) VisitPostWaitResponse(w http.ResponseWriter) error {
 	w.WriteHeader(503)
 	return nil
 }
@@ -3021,9 +3006,9 @@ type StrictServerInterface interface {
 	// Sleep a workflow for a duration
 	// (POST /step-sleep)
 	PostStepSleep(ctx context.Context, request PostStepSleepRequestObject) (PostStepSleepResponseObject, error)
-	// Wait for a detached subtask to finish
-	// (POST /step-wait)
-	PostStepWait(ctx context.Context, request PostStepWaitRequestObject) (PostStepWaitResponseObject, error)
+	// Block a workflow on the steps it is waiting for
+	// (POST /wait)
+	PostWait(ctx context.Context, request PostWaitRequestObject) (PostWaitResponseObject, error)
 }
 
 type StrictHandlerFunc = strictnethttp.StrictHTTPHandlerFunc
@@ -3329,11 +3314,11 @@ func (sh *strictHandler) PostStepSleep(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PostStepWait operation middleware
-func (sh *strictHandler) PostStepWait(w http.ResponseWriter, r *http.Request) {
-	var request PostStepWaitRequestObject
+// PostWait operation middleware
+func (sh *strictHandler) PostWait(w http.ResponseWriter, r *http.Request) {
+	var request PostWaitRequestObject
 
-	var body PostStepWaitJSONRequestBody
+	var body PostWaitJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -3341,18 +3326,18 @@ func (sh *strictHandler) PostStepWait(w http.ResponseWriter, r *http.Request) {
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PostStepWait(ctx, request.(PostStepWaitRequestObject))
+		return sh.ssi.PostWait(ctx, request.(PostWaitRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostStepWait")
+		handler = middleware(handler, "PostWait")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostStepWaitResponseObject); ok {
-		if err := validResponse.VisitPostStepWaitResponse(w); err != nil {
+	} else if validResponse, ok := response.(PostWaitResponseObject); ok {
+		if err := validResponse.VisitPostWaitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

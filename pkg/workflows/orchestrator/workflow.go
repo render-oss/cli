@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/render-oss/cli/pkg/pointers"
@@ -14,18 +16,41 @@ import (
 
 const (
 	// maxRecoveries is how many crashed attempts a workflow run may replay.
-	// Wakes after a child finishes don't count. It's a local-only guard so a
+	// Wakes after a sleep or a child don't count. It's a local-only guard so a
 	// crash-looping SDK eventually fails the run instead of spinning; the
 	// platform replays without limit.
 	maxRecoveries = 100
 	// defaultRecoveryDelay keeps a crash-looping SDK from spinning.
 	defaultRecoveryDelay = 500 * time.Millisecond
+	// minSleep and maxSleep bound the ctx.sleep durations the platform accepts.
+	minSleep = 5 * time.Second
+	maxSleep = 30 * 24 * time.Hour
 )
 
 // suspendSignal tells watchAttempt that the attempt answered "suspending":
-// the attempt ends and the run pauses until childRunID finishes.
+// the attempt ends and the run pauses until one of the steps it waits on can
+// resolve. The coordinator keeps it as the paused run's wait.
 type suspendSignal struct {
-	childRunID string
+	// childRunIDs are the children of the open invoked steps waited on.
+	childRunIDs []string
+	// wakeAt is the earliest wake time of the open sleep steps waited on.
+	wakeAt *time.Time
+}
+
+// describe says what a paused run waits on, for the terminal.
+func (w suspendSignal) describe() string {
+	var until string
+	if w.wakeAt != nil {
+		until = "until " + w.wakeAt.Local().Format("2006-01-02 15:04:05")
+	}
+	if len(w.childRunIDs) == 0 {
+		return "sleeping " + until
+	}
+	desc := "waiting on " + strings.Join(w.childRunIDs, ", ")
+	if until != "" {
+		desc += " or " + until
+	}
+	return desc
 }
 
 // workflowAttempt serves the step routes for one attempt of a workflow run.
@@ -97,6 +122,7 @@ func (a *workflowAttempt) StepInlineAttempt(_ context.Context, req taskserver.St
 		WorkflowAttempt: a.attempt,
 		Error:           req.Error,
 		StartedAt:       req.StartedAt,
+		RetryAt:         req.RetryAt,
 	})
 	if applied {
 		a.coordinator.statusReporter.StepRetrying(a.coordinator.store.GetTaskRun(a.runID), step, attempt)
@@ -240,31 +266,146 @@ func missingStart(seq int) taskserver.StepConflictError {
 	}
 }
 
-func (a *workflowAttempt) StepWait(_ context.Context, req taskserver.WaitRequest) (taskserver.PostStepWaitResponseObject, error) {
+// StepSleep records a sleep step. The first call sets its wake time; a
+// replay keeps the recorded one. Like renderd, it never suspends: the SDK
+// waits for the sleep through /wait.
+func (a *workflowAttempt) StepSleep(_ context.Context, req taskserver.SleepRequest) (taskserver.PostStepSleepResponseObject, error) {
 	if a.cancelled() {
-		return taskserver.PostStepWait409JSONResponse(runCancelled()), nil
+		return taskserver.PostStepSleep409JSONResponse(runCancelled()), nil
+	}
+	if req.StepKey.Seq < 0 {
+		return taskserver.PostStepSleep400Response{}, nil
+	}
+	if req.DurationMs < minSleep.Milliseconds() || req.DurationMs > maxSleep.Milliseconds() {
+		return taskserver.PostStepSleep400Response{}, nil
+	}
+	duration := time.Duration(req.DurationMs) * time.Millisecond
+
+	now := a.coordinator.store.Now()
+	input, err := json.Marshal(req.DurationMs)
+	if err != nil {
+		return nil, err
+	}
+	step, _ := a.coordinator.store.StartStep(a.runID, taskserver.StepRecord{
+		StepKey:   req.StepKey,
+		Type:      store.StepTypeSleep,
+		Input:     &input,
+		WakeAt:    pointers.From(now.Add(duration)),
+		StartedAt: now,
+	})
+	if step.Type != store.StepTypeSleep || step.WakeAt == nil {
+		return taskserver.PostStepSleep400Response{}, nil
+	}
+	return taskserver.PostStepSleep200Response{}, nil
+}
+
+// Wait serves /wait for the invoked and sleep steps a workflow is blocked
+// on. A step resolves if it's already complete, its child has finished, or
+// its wake time has passed; an open one is completed here. If any step
+// resolves the workflow proceeds; otherwise the attempt suspends until one
+// can.
+func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequest) (taskserver.PostWaitResponseObject, error) {
+	steps, ok := a.waitSteps(req.Targets)
+	if !ok {
+		return taskserver.PostWait400Response{}, nil
 	}
 
-	step, ok := a.coordinator.store.GetStep(a.runID, req.Seq)
-	if !ok || step.Type != store.StepTypeInvoke || pointers.StringValue(step.ChildRunId) != req.ChildRunId {
-		return taskserver.PostStepWait400Response{}, nil
-	}
-
-	if step.CompletedAt == nil {
-		child := a.coordinator.store.GetTaskRun(req.ChildRunId)
-		if child == nil {
-			return taskserver.PostStepWait400Response{}, nil
+	resp := taskserver.PostWait200JSONResponse{Action: taskserver.WaitTargetsResponseActionSuspending}
+	if a.cancelled() {
+		// The attempt is being stopped; leave the steps as they are.
+		for _, step := range steps {
+			resp.Results = append(resp.Results, taskserver.WaitTargetResult{StepKey: step.StepKey})
 		}
-		complete, taskErr, done := a.coordinator.subtaskOutcome(child)
+		return resp, nil
+	}
+
+	now := a.coordinator.store.Now()
+	var wait suspendSignal
+	for _, step := range steps {
+		step, err := a.resolve(step, now)
+		if err != nil {
+			return nil, err
+		}
+		result := taskserver.WaitTargetResult{StepKey: step.StepKey}
+		switch {
+		case step.CompletedAt != nil:
+			result.Resolved = true
+			result.Result = &taskserver.StepResult{Output: step.Output, Error: step.Error}
+			resp.Action = taskserver.WaitTargetsResponseActionProceed
+		case step.Type == store.StepTypeSleep:
+			if wait.wakeAt == nil || step.WakeAt.Before(*wait.wakeAt) {
+				wait.wakeAt = step.WakeAt
+			}
+		default:
+			wait.childRunIDs = append(wait.childRunIDs, *step.ChildRunId)
+		}
+		resp.Results = append(resp.Results, result)
+	}
+	if resp.Action == taskserver.WaitTargetsResponseActionSuspending {
+		a.signalSuspend(wait)
+	}
+	return resp, nil
+}
+
+// waitSteps looks up the steps /wait targets. It reports false for no
+// targets, a step targeted twice, or a step that isn't recorded or is open
+// but can't be waited on, such as an open inline step.
+func (a *workflowAttempt) waitSteps(targets []taskserver.WaitTarget) ([]taskserver.StepRecord, bool) {
+	if len(targets) == 0 {
+		return nil, false
+	}
+	steps := make([]taskserver.StepRecord, 0, len(targets))
+	for _, target := range targets {
+		if slices.ContainsFunc(steps, func(s taskserver.StepRecord) bool { return sameStepKey(s.StepKey, target.StepKey) }) {
+			return nil, false
+		}
+		step, ok := a.coordinator.store.GetStep(a.runID, target.StepKey.Seq)
+		if !ok || !sameStepKey(step.StepKey, target.StepKey) {
+			return nil, false
+		}
+		if step.CompletedAt == nil && !a.waitable(step) {
+			return nil, false
+		}
+		steps = append(steps, step)
+	}
+	return steps, true
+}
+
+// waitable reports whether an open step is one /wait can resolve: a sleep,
+// or an invoked step with a known child.
+func (a *workflowAttempt) waitable(step taskserver.StepRecord) bool {
+	switch step.Type {
+	case store.StepTypeSleep:
+		return step.WakeAt != nil
+	case store.StepTypeInvoke:
+		return step.ChildRunId != nil && a.coordinator.store.GetTaskRun(*step.ChildRunId) != nil
+	}
+	return false
+}
+
+// resolve completes an open invoked step whose child has finished, or an
+// open sleep step whose wake time has passed. Otherwise it returns the step
+// unchanged.
+func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time) (taskserver.StepRecord, error) {
+	if step.CompletedAt != nil {
+		return step, nil
+	}
+	seq := step.StepKey.Seq
+	switch step.Type {
+	case store.StepTypeSleep:
+		if step.WakeAt.After(now) {
+			return step, nil
+		}
+		step, _, err := a.coordinator.store.CompleteStep(a.runID, seq, store.StepCompletion{WorkflowAttempt: a.attempt})
+		return step, err
+	case store.StepTypeInvoke:
+		complete, taskErr, done := a.coordinator.subtaskOutcome(a.coordinator.store.GetTaskRun(*step.ChildRunId))
 		if !done {
-			a.signalSuspend(suspendSignal{childRunID: req.ChildRunId})
-			return taskserver.PostStepWait200JSONResponse{Action: taskserver.WaitResponseActionSuspending}, nil
+			return step, nil
 		}
-		// Complete the row before answering, so a replay sees the outcome.
-		step, _ = a.completeInvokeStep(req.Seq, complete, taskErr)
+		return a.completeInvokeStep(seq, complete, taskErr)
 	}
-
-	return waitDone(step), nil
+	return step, nil
 }
 
 func (a *workflowAttempt) completeInvokeStep(seq int, complete *taskserver.TaskComplete, taskErr *taskserver.TaskError) (taskserver.StepRecord, error) {
@@ -276,17 +417,6 @@ func (a *workflowAttempt) completeInvokeStep(seq int, complete *taskserver.TaskC
 	}
 	step, _, err := a.coordinator.store.CompleteStep(a.runID, seq, completion)
 	return step, err
-}
-
-// waitDone answers /step-wait from a completed invoke step row.
-func waitDone(step taskserver.StepRecord) taskserver.PostStepWait200JSONResponse {
-	resp := taskserver.PostStepWait200JSONResponse{Action: taskserver.WaitResponseActionDone}
-	if step.Error != nil {
-		resp.Error = &taskserver.TaskError{Details: step.Error.Message, StackTrace: step.Error.Stack}
-		return resp
-	}
-	resp.Complete = &taskserver.TaskComplete{Output: pointers.ValueOrDefault(step.Output, []byte{})}
-	return resp
 }
 
 // RunSubtask dispatches an invoked task and records its start row. It backs
@@ -333,23 +463,68 @@ func (a *workflowAttempt) RunSubtask(req taskserver.RunSubtaskRequest) (taskserv
 	return taskserver.PostRunSubtask200JSONResponse{TaskRunId: *step.ChildRunId}, nil
 }
 
-// pauseWorkflow pauses a run whose attempt suspended, and wakes it if its
-// child already finished. The attempt's process is already stopped.
-func (c *Coordinator) pauseWorkflow(taskRun *store.TaskRun, sig suspendSignal) {
+// pauseWorkflow pauses a run whose attempt suspended, until one of the steps
+// it waits on can resolve: a child finishing, or the earliest sleep's wake
+// time. Local dev sleeps in real time, so a sleep raced against a child
+// resolves in the same order it would on the platform. The attempt's
+// process is already stopped.
+func (c *Coordinator) pauseWorkflow(taskRun *store.TaskRun, wait suspendSignal) {
+	// Record the wait before pausing, so a child that finishes once the run
+	// is paused finds it.
+	c.setWait(taskRun.ID, wait)
 	updated, err := c.store.PauseTaskRun(taskRun.ID)
 	if err != nil {
 		// Canceled while the attempt was suspending.
 		return
 	}
+	c.statusReporter.TaskPaused(updated, wait.describe())
 
-	c.statusReporter.TaskPaused(updated, fmt.Sprintf("waiting on %s", sig.childRunID))
-	// The child may have finished before the run was paused, in which case
+	if wait.wakeAt != nil {
+		wakeAt := *wait.wakeAt
+		c.sleepTimer(wakeAt.Sub(c.store.Now()), func() { c.wakeFromSleep(taskRun.ID, wakeAt) })
+	}
+	// A child may have finished before the run was paused, in which case
 	// wakeWaitingParent saw a running parent and did nothing.
-	if child := c.store.GetTaskRun(sig.childRunID); child != nil {
-		if _, _, done := c.subtaskOutcome(child); done {
-			c.wake(taskRun.ID)
+	for _, childRunID := range wait.childRunIDs {
+		if child := c.store.GetTaskRun(childRunID); child != nil {
+			if _, _, done := c.subtaskOutcome(child); done {
+				c.wake(taskRun.ID)
+				return
+			}
 		}
 	}
+}
+
+// wakeFromSleep wakes a run whose earliest sleep is due. It skips a stale
+// timer: one for a run that a child already woke and that now waits on
+// something else.
+func (c *Coordinator) wakeFromSleep(taskRunID string, wakeAt time.Time) {
+	if c.topLevelContext.Err() != nil {
+		return
+	}
+	if wait, ok := c.getWait(taskRunID); !ok || wait.wakeAt == nil || !wait.wakeAt.Equal(wakeAt) {
+		return
+	}
+	c.wake(taskRunID)
+}
+
+func (c *Coordinator) setWait(taskRunID string, wait suspendSignal) {
+	c.waitsMu.Lock()
+	defer c.waitsMu.Unlock()
+	c.waits[taskRunID] = wait
+}
+
+func (c *Coordinator) getWait(taskRunID string) (suspendSignal, bool) {
+	c.waitsMu.Lock()
+	defer c.waitsMu.Unlock()
+	wait, ok := c.waits[taskRunID]
+	return wait, ok
+}
+
+func (c *Coordinator) clearWait(taskRunID string) {
+	c.waitsMu.Lock()
+	defer c.waitsMu.Unlock()
+	delete(c.waits, taskRunID)
 }
 
 // wake starts the next attempt of a paused workflow run. It's a no-op if
@@ -359,13 +534,14 @@ func (c *Coordinator) wake(taskRunID string) {
 	if err != nil {
 		return
 	}
+	c.clearWait(taskRunID)
 	if _, err := c.launchTask(taskRun); err != nil {
 		fmt.Printf("failed to wake workflow run %s: %s\n", taskRunID, err)
 	}
 }
 
-// wakeWaitingParent wakes the workflow run paused on child, if any. Call it
-// after the child reaches its final state.
+// wakeWaitingParent wakes the workflow run paused waiting on child, if any.
+// Call it after the child reaches its final state.
 func (c *Coordinator) wakeWaitingParent(child *store.TaskRun) {
 	if child.ParentTaskRunID == nil {
 		return
@@ -374,7 +550,11 @@ func (c *Coordinator) wakeWaitingParent(child *store.TaskRun) {
 	if !ok {
 		return
 	}
-	if parent := c.store.GetTaskRun(parentID); parent != nil && parent.Status == store.TaskRunStatusPaused {
+	parent := c.store.GetTaskRun(parentID)
+	if parent == nil || parent.Status != store.TaskRunStatusPaused {
+		return
+	}
+	if wait, ok := c.getWait(parentID); ok && slices.Contains(wait.childRunIDs, child.ID) {
 		c.wake(parentID)
 	}
 }

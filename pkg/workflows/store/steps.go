@@ -12,9 +12,9 @@ import (
 // Step types recorded in a workflow's history.
 const (
 	StepTypeInline = "inline"
-	// StepTypeInvoke is a ctx.invoke call. The socket API still sends
-	// "detached", a placeholder name from before the SDK settled on invoke.
-	StepTypeInvoke = "detached"
+	// StepTypeInvoke is a ctx.invoke call.
+	StepTypeInvoke = "invoked"
+	StepTypeSleep  = "sleep"
 )
 
 var (

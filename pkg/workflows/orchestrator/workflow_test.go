@@ -36,18 +36,46 @@ type workflowHarness struct {
 	attempts map[string]chan *sdkAttempt
 }
 
-func newWorkflowHarness(t *testing.T, tasks []taskserver.Task) *workflowHarness {
-	t.Helper()
-	return newWorkflowHarnessWithReporter(t, tasks, &noopStatusReporter{})
+// harnessConfig holds the store and coordinator options a harness is built
+// with.
+type harnessConfig struct {
+	storeOpts []store.Option
+	coordOpts []orchestrator.CoordinatorOption
 }
 
-func newWorkflowHarnessWithReporter(t *testing.T, tasks []taskserver.Task, reporter orchestrator.StatusReporter) *workflowHarness {
+type harnessOption func(*harnessConfig)
+
+// withClock runs the store on a clock the test advances.
+func withClock(clock *fakeClock) harnessOption {
+	return func(c *harnessConfig) {
+		c.storeOpts = append(c.storeOpts, store.WithNow(clock.Now))
+	}
+}
+
+// withSleepTimers captures sleep wakes so the test fires them.
+func withSleepTimers(timers *fakeSleepTimers) harnessOption {
+	return func(c *harnessConfig) {
+		c.coordOpts = append(c.coordOpts, orchestrator.WithSleepTimer(timers.afterFunc))
+	}
+}
+
+func newWorkflowHarness(t *testing.T, tasks []taskserver.Task, opts ...harnessOption) *workflowHarness {
+	t.Helper()
+	return newWorkflowHarnessWithReporter(t, tasks, &noopStatusReporter{}, opts...)
+}
+
+func newWorkflowHarnessWithReporter(t *testing.T, tasks []taskserver.Task, reporter orchestrator.StatusReporter, opts ...harnessOption) *workflowHarness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
+	var cfg harnessConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
 	h := &workflowHarness{
-		store:    store.NewTaskStore(),
+		store:    store.NewTaskStore(cfg.storeOpts...),
 		attempts: make(map[string]chan *sdkAttempt),
 	}
 	sockets, err := orchestrator.NewSocketTracker(ctx)
@@ -87,7 +115,7 @@ func newWorkflowHarnessWithReporter(t *testing.T, tasks []taskserver.Task, repor
 			}
 			return handler
 		},
-	}, reporter, orchestrator.WithRecoveryDelay(0))
+	}, reporter, append([]orchestrator.CoordinatorOption{orchestrator.WithRecoveryDelay(0)}, cfg.coordOpts...)...)
 
 	return h
 }
@@ -479,35 +507,369 @@ func TestWorkflowStepInlineCompleteValidation(t *testing.T) {
 	}
 }
 
+// sleepStep records a sleep with /step-sleep.
+func sleepStep(t *testing.T, attempt *sdkAttempt, seq int, d time.Duration) *taskserver.PostStepSleepResponse {
+	t.Helper()
+	resp, err := attempt.client.PostStepSleepWithResponse(context.Background(), taskserver.SleepRequest{
+		StepKey: key(seq), DurationMs: d.Milliseconds(),
+	})
+	require.NoError(t, err)
+	return resp
+}
+
+// invoke starts an invoice child for seq and returns its run ID.
+func invoke(t *testing.T, attempt *sdkAttempt, seq int) string {
+	t.Helper()
+	resp, err := attempt.client.PostRunSubtaskWithResponse(context.Background(), taskserver.RunSubtaskRequest{
+		TaskName: "invoice", Input: pointers.From([]byte(`["o-1"]`)), StepKey: pointers.From(key(seq)),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, resp.JSON200, "status %d", resp.StatusCode())
+	return resp.JSON200.TaskRunId
+}
+
+// wait blocks on the given steps with /wait.
+func wait(t *testing.T, attempt *sdkAttempt, seqs ...int) *taskserver.PostWaitResponse {
+	t.Helper()
+	targets := make([]taskserver.WaitTarget, 0, len(seqs))
+	for _, seq := range seqs {
+		targets = append(targets, taskserver.WaitTarget{StepKey: key(seq)})
+	}
+	resp, err := attempt.client.PostWaitWithResponse(context.Background(), taskserver.WaitTargetsRequest{Targets: targets})
+	require.NoError(t, err)
+	return resp
+}
+
+func requireResolved(t *testing.T, resp *taskserver.PostWaitResponse, resolved ...bool) {
+	t.Helper()
+	require.NotNil(t, resp.JSON200, "status %d", resp.StatusCode())
+	require.Len(t, resp.JSON200.Results, len(resolved))
+	for i, want := range resolved {
+		require.Equal(t, want, resp.JSON200.Results[i].Resolved, "target %d", i)
+	}
+}
+
+func TestWorkflowSleep(t *testing.T) {
+	t.Run("a sleep suspends on /wait and wakes at its wake time", func(t *testing.T) {
+		clock := newFakeClock(time.Now())
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withClock(clock), withSleepTimers(timers))
+		run := h.start(t, "wf")
+		first := h.next(t, run.ID)
+		wantWakeAt := clock.Now().Add(2 * 24 * time.Hour)
+
+		require.Equal(t, http.StatusOK, sleepStep(t, first, 0, 2*24*time.Hour).StatusCode())
+		select {
+		case <-first.killed:
+			t.Fatal("/step-sleep only records the sleep")
+		case <-time.After(50 * time.Millisecond):
+		}
+
+		resp := wait(t, first, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireResolved(t, resp, false)
+		requireKilled(t, first)
+		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
+		timer := timers.next(t)
+		require.Equal(t, 2*24*time.Hour, timer.d, "the wake is scheduled for the full sleep, not fast-forwarded")
+		h.requireNoAttempt(t, run.ID)
+
+		clock.Advance(2 * 24 * time.Hour)
+		timer.wake()
+		second := h.next(t, run.ID)
+		input := getInput(t, second)
+		require.Equal(t, 1, *input.Attempt)
+		sleep := (*input.History.Steps)[0]
+		require.Equal(t, store.StepTypeSleep, sleep.Type)
+		require.Nil(t, sleep.CompletedAt, "as on the platform, the woken attempt finishes the sleep")
+		require.True(t, wantWakeAt.Equal(*sleep.WakeAt), "the recorded wake time is kept")
+		require.Equal(t, []byte(`172800000`), *sleep.Input)
+		require.Equal(t, 0, h.store.GetTaskRun(run.ID).Recoveries, "wakes aren't recoveries")
+
+		// The replay records the sleep again, which keeps the wake time, and
+		// its wait proceeds and finishes the step in the woken attempt.
+		require.Equal(t, http.StatusOK, sleepStep(t, second, 0, 2*24*time.Hour).StatusCode())
+		resp = wait(t, second, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, true)
+		step, ok := h.store.GetStep(run.ID, 0)
+		require.True(t, ok)
+		require.True(t, wantWakeAt.Equal(*step.WakeAt))
+		require.NotNil(t, step.CompletedAt)
+		require.False(t, step.CompletedAt.Before(*step.WakeAt), "a sleep finishes at or after its wake time")
+		require.Equal(t, 1, step.WorkflowAttempt)
+		h.requireNoAttempt(t, run.ID)
+
+		// A stale timer doesn't wake the run again.
+		timer.wake()
+		h.requireNoAttempt(t, run.ID)
+	})
+
+	t.Run("a sleep suspends even when its wake time is close", func(t *testing.T) {
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withSleepTimers(timers))
+		run := h.start(t, "wf")
+		attempt := h.next(t, run.ID)
+
+		sleepStep(t, attempt, 0, 5*time.Second)
+		resp := wait(t, attempt, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireKilled(t, attempt)
+		timers.next(t)
+	})
+
+	t.Run("a run woken before its wake time sleeps again for the rest", func(t *testing.T) {
+		clock := newFakeClock(time.Now())
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withClock(clock), withSleepTimers(timers))
+		run := h.start(t, "wf")
+		first := h.next(t, run.ID)
+
+		sleepStep(t, first, 0, time.Hour)
+		wait(t, first, 0)
+		requireKilled(t, first)
+		timer := timers.next(t)
+
+		clock.Advance(15 * time.Minute)
+		timer.wake()
+		second := h.next(t, run.ID)
+		resp := wait(t, second, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireKilled(t, second)
+		require.Equal(t, 45*time.Minute, timers.next(t).d, "the second wake is for the time left")
+		step, ok := h.store.GetStep(run.ID, 0)
+		require.True(t, ok)
+		require.Nil(t, step.CompletedAt)
+	})
+
+	// Promise.all([ctx.sleep(…), ctx.invoke(…)]): the run wakes for whichever
+	// finishes first, then suspends on the other until it finishes too.
+	t.Run("a wait on a sleep and a child wakes for the child, then the sleep", func(t *testing.T) {
+		clock := newFakeClock(time.Now())
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withClock(clock), withSleepTimers(timers))
+		run := h.start(t, "wf")
+		first := h.next(t, run.ID)
+
+		sleepStep(t, first, 0, time.Hour)
+		childID := invoke(t, first, 1)
+		child := h.next(t, childID)
+		resp := wait(t, first, 0, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireKilled(t, first)
+		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
+		staleTimer := timers.next(t)
+
+		callback(t, child, taskserver.CallbackRequest{Complete: &taskserver.TaskComplete{Output: []byte(`["inv-1"]`)}})
+		second := h.next(t, run.ID)
+		resp = wait(t, second, 0, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, false, true)
+		require.Equal(t, []byte(`["inv-1"]`), *resp.JSON200.Results[1].Result.Output)
+		sleep, _ := h.store.GetStep(run.ID, 0)
+		require.Nil(t, sleep.CompletedAt, "the sleep isn't done yet")
+
+		// The SDK settles the child and waits on the sleep alone.
+		clock.Advance(10 * time.Minute)
+		resp = wait(t, second, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireKilled(t, second)
+		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
+		timer := timers.next(t)
+		require.Equal(t, 50*time.Minute, timer.d)
+
+		clock.Advance(50 * time.Minute)
+		timer.wake()
+		third := h.next(t, run.ID)
+		resp = wait(t, third, 0)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, true)
+
+		// The first wait's timer is stale.
+		staleTimer.wake()
+		h.requireNoAttempt(t, run.ID)
+	})
+
+	t.Run("a wait on a sleep and a child wakes for the sleep, then the child", func(t *testing.T) {
+		clock := newFakeClock(time.Now())
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withClock(clock), withSleepTimers(timers))
+		run := h.start(t, "wf")
+		first := h.next(t, run.ID)
+
+		sleepStep(t, first, 0, time.Hour)
+		childID := invoke(t, first, 1)
+		child := h.next(t, childID)
+		wait(t, first, 0, 1)
+		requireKilled(t, first)
+		timer := timers.next(t)
+
+		clock.Advance(time.Hour)
+		timer.wake()
+		second := h.next(t, run.ID)
+		resp := wait(t, second, 0, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, true, false)
+
+		// The SDK settles the sleep and waits on the child alone.
+		resp = wait(t, second, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+		requireKilled(t, second)
+		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
+
+		callback(t, child, taskserver.CallbackRequest{Complete: &taskserver.TaskComplete{Output: []byte(`["inv-1"]`)}})
+		third := h.next(t, run.ID)
+		resp = wait(t, third, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, true)
+		h.requireNoAttempt(t, run.ID)
+	})
+
+	t.Run("a child the run isn't waiting on doesn't wake it", func(t *testing.T) {
+		timers := newFakeSleepTimers()
+		h := newWorkflowHarness(t, workflowTasks, withSleepTimers(timers))
+		run := h.start(t, "wf")
+		first := h.next(t, run.ID)
+
+		childID := invoke(t, first, 0)
+		child := h.next(t, childID)
+		sleepStep(t, first, 1, time.Hour)
+		wait(t, first, 1)
+		requireKilled(t, first)
+		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
+
+		callback(t, child, taskserver.CallbackRequest{Complete: &taskserver.TaskComplete{Output: []byte(`[]`)}})
+		h.requireStatus(t, childID, store.TaskRunStatusComplete)
+		h.requireNoAttempt(t, run.ID)
+	})
+
+	t.Run("a sleep step recorded as another type is rejected", func(t *testing.T) {
+		h := newWorkflowHarness(t, workflowTasks)
+		run := h.start(t, "wf")
+		attempt := h.next(t, run.ID)
+
+		_, err := attempt.client.PostStepInlineStartWithResponse(context.Background(), taskserver.StepStartRequest{
+			StepKey: key(0), TaskName: "step",
+		})
+		require.NoError(t, err)
+		resp, err := attempt.client.PostStepSleepWithResponse(context.Background(), taskserver.SleepRequest{
+			StepKey: key(0), DurationMs: (time.Minute).Milliseconds(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode())
+	})
+
+	for name, durationMs := range map[string]int64{
+		"under 5 seconds": (5*time.Second - time.Millisecond).Milliseconds(),
+		"over 30 days":    (30*24*time.Hour + time.Millisecond).Milliseconds(),
+	} {
+		t.Run("a sleep "+name+" is rejected", func(t *testing.T) {
+			h := newWorkflowHarness(t, workflowTasks)
+			run := h.start(t, "wf")
+			attempt := h.next(t, run.ID)
+
+			resp, err := attempt.client.PostStepSleepWithResponse(context.Background(), taskserver.SleepRequest{
+				StepKey: key(0), DurationMs: durationMs,
+			})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode())
+			_, ok := h.store.GetStep(run.ID, 0)
+			require.False(t, ok, "a rejected sleep isn't recorded")
+		})
+	}
+}
+
+func TestWorkflowWaitValidation(t *testing.T) {
+	h := newWorkflowHarness(t, workflowTasks, withSleepTimers(newFakeSleepTimers()))
+	run := h.start(t, "wf")
+	attempt := h.next(t, run.ID)
+	startStep(t, attempt, 0, []byte(`[]`))
+	sleepStep(t, attempt, 1, time.Hour)
+
+	for name, seqs := range map[string][]int{
+		"no targets":          nil,
+		"a repeated target":   {1, 1},
+		"an unrecorded step":  {2},
+		"an open inline step": {0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, http.StatusBadRequest, wait(t, attempt, seqs...).StatusCode())
+		})
+	}
+
+	t.Run("a completed inline step resolves", func(t *testing.T) {
+		completeStep(t, attempt, run.ID, 0, []byte(`["ok"]`))
+		resp := wait(t, attempt, 0, 1)
+		require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+		requireResolved(t, resp, true, false)
+		require.Equal(t, []byte(`["ok"]`), *resp.JSON200.Results[0].Result.Output)
+	})
+}
+
+// fakeClock is a store clock that only moves when a test advances it.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newFakeClock(now time.Time) *fakeClock { return &fakeClock{now: now} }
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// fakeSleepTimer is a sleep wake the coordinator scheduled, which the test
+// fires by calling wake.
+type fakeSleepTimer struct {
+	d    time.Duration
+	wake func()
+}
+
+// fakeSleepTimers captures the sleep wakes a coordinator schedules.
+type fakeSleepTimers struct {
+	ch chan fakeSleepTimer
+}
+
+func newFakeSleepTimers() *fakeSleepTimers {
+	return &fakeSleepTimers{ch: make(chan fakeSleepTimer, 16)}
+}
+
+func (f *fakeSleepTimers) afterFunc(d time.Duration, wake func()) {
+	f.ch <- fakeSleepTimer{d: d, wake: wake}
+}
+
+// next waits for the next scheduled sleep wake.
+func (f *fakeSleepTimers) next(t *testing.T) fakeSleepTimer {
+	t.Helper()
+	select {
+	case timer := <-f.ch:
+		return timer
+	case <-time.After(5 * time.Second):
+		t.Fatal("no sleep wake was scheduled")
+		return fakeSleepTimer{}
+	}
+}
+
 func TestWorkflowInvokedTask(t *testing.T) {
 	h := newWorkflowHarness(t, workflowTasks)
 	run := h.start(t, "wf")
 	first := h.next(t, run.ID)
 
-	runSubtask := func(attempt *sdkAttempt) string {
-		resp, err := attempt.client.PostRunSubtaskWithResponse(context.Background(), taskserver.RunSubtaskRequest{
-			TaskName: "invoice", Input: pointers.From([]byte(`["o-1"]`)),
-			StepKey: pointers.From(key(0)),
-		})
-		require.NoError(t, err)
-		require.NotNil(t, resp.JSON200, "status %d", resp.StatusCode())
-		return resp.JSON200.TaskRunId
-	}
-	stepWait := func(attempt *sdkAttempt, childID string) *taskserver.PostStepWaitResponse {
-		resp, err := attempt.client.PostStepWaitWithResponse(context.Background(), taskserver.WaitRequest{Seq: 0, ChildRunId: childID})
-		require.NoError(t, err)
-		return resp
-	}
-
-	childID := runSubtask(first)
-	require.Equal(t, childID, runSubtask(first), "a retry for the same seq gets the same child")
+	childID := invoke(t, first, 0)
+	require.Equal(t, childID, invoke(t, first, 0), "a retry for the same seq gets the same child")
 	child := h.next(t, childID)
 
-	wrongChild := stepWait(first, "trn-other")
-	require.Equal(t, http.StatusBadRequest, wrongChild.StatusCode())
-
-	wait := stepWait(first, childID)
-	require.Equal(t, taskserver.WaitResponseActionSuspending, wait.JSON200.Action)
+	resp := wait(t, first, 0)
+	require.Equal(t, taskserver.WaitTargetsResponseActionSuspending, resp.JSON200.Action)
+	requireResolved(t, resp, false)
 	requireKilled(t, first)
 	h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
 	h.requireNoAttempt(t, run.ID)
@@ -519,9 +881,10 @@ func TestWorkflowInvokedTask(t *testing.T) {
 	require.Equal(t, 1, *input.Attempt)
 	require.Equal(t, childID, *(*input.History.Steps)[0].ChildRunId)
 
-	wait = stepWait(second, childID)
-	require.Equal(t, taskserver.WaitResponseActionDone, wait.JSON200.Action)
-	require.Equal(t, []byte(`["inv-1"]`), wait.JSON200.Complete.Output)
+	resp = wait(t, second, 0)
+	require.Equal(t, taskserver.WaitTargetsResponseActionProceed, resp.JSON200.Action)
+	requireResolved(t, resp, true)
+	require.Equal(t, []byte(`["inv-1"]`), *resp.JSON200.Results[0].Result.Output)
 	step, _ := h.store.GetStep(run.ID, 0)
 	require.NotNil(t, step.CompletedAt)
 	require.Equal(t, []byte(`["inv-1"]`), *step.Output)
@@ -638,14 +1001,9 @@ func TestWorkflowCancel(t *testing.T) {
 		run := h.start(t, "wf")
 		attempt := h.next(t, run.ID)
 
-		sub, err := attempt.client.PostRunSubtaskWithResponse(context.Background(), taskserver.RunSubtaskRequest{
-			TaskName: "invoice", StepKey: pointers.From(key(0)),
-		})
-		require.NoError(t, err)
-		childID := sub.JSON200.TaskRunId
+		childID := invoke(t, attempt, 0)
 		child := h.next(t, childID)
-		_, err = attempt.client.PostStepWaitWithResponse(context.Background(), taskserver.WaitRequest{Seq: 0, ChildRunId: childID})
-		require.NoError(t, err)
+		wait(t, attempt, 0)
 		h.requireStatus(t, run.ID, store.TaskRunStatusPaused)
 
 		require.NoError(t, h.coordinator.CancelTaskRun(run.ID))

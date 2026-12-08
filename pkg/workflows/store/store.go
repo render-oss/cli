@@ -72,7 +72,7 @@ const (
 	TaskRunStatusFailed   TaskRunStatus = "failed"
 	TaskRunStatusCanceled TaskRunStatus = "canceled"
 	// TaskRunStatusPaused is a workflow run whose attempt suspended to wait on
-	// a child it invoked, as the platform reports it.
+	// a child it invoked or a sleep, as the platform reports it.
 	TaskRunStatusPaused TaskRunStatus = "paused"
 )
 
