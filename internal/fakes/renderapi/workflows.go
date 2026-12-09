@@ -87,6 +87,25 @@ func registerWorkflowRoutes(mux *http.ServeMux, s *Server, record func(*http.Req
 		writeJSON(w, http.StatusOK, result)
 	})
 
+	mux.HandleFunc("POST /workflows", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		var body client.CreateWorkflowJSONRequestBody
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		created := NewWorkflow(wfclient.Workflow{
+			Name:              body.Name,
+			OwnerId:           body.OwnerId,
+			Region:            body.Region,
+			RunCommand:        body.RunCommand,
+			BuildConfig:       body.BuildConfig,
+			AutoDeployTrigger: body.AutoDeployTrigger,
+		})
+		s.Workflows.Add(created)
+		writeJSON(w, http.StatusCreated, created)
+	})
+
 	mux.HandleFunc("GET /workflows", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		ownerIDs := queryListValues(r, "ownerId")

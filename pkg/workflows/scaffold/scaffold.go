@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -411,7 +412,10 @@ func envExampleContent() string {
 	return "RENDER_API_KEY=\n"
 }
 
-// InitGitRepo initializes a new git repository in dir.
+// InitGitRepo initializes a new git repository in dir on the main branch and
+// stages and creates an initial commit when files are present and Git author
+// identity is configured. If Git is unavailable or author identity is not
+// configured, initialization still succeeds without creating a commit.
 func InitGitRepo(dir string) error {
 	_, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{
 		InitOptions: git.InitOptions{
@@ -419,5 +423,58 @@ func InitGitRepo(dir string) error {
 		},
 		Bare: false,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	tryInitialCommit(dir)
+	return nil
+}
+
+// HasCommits reports whether the Git repository at dir has at least one commit.
+func HasCommits(dir string) bool {
+	repo, err := git.PlainOpen(dir)
+	if err != nil {
+		return false
+	}
+	_, err = repo.Head()
+	return err == nil
+}
+
+func tryInitialCommit(dir string) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return
+	}
+
+	if !hasGitAuthorIdentity(dir) {
+		return
+	}
+
+	if err := exec.Command("git", "-C", dir, "add", "-A").Run(); err != nil {
+		return
+	}
+
+	// Skip committing when nothing is staged (e.g., an empty directory).
+	if err := exec.Command("git", "-C", dir, "diff", "--cached", "--quiet").Run(); err == nil {
+		return
+	}
+
+	if err := exec.Command("git", "-C", dir, "commit", "-m", "Initial commit").Run(); err != nil {
+		// Unstage so the working tree stays clean if commit fails (e.g., GPG signing unavailable).
+		_ = exec.Command("git", "-C", dir, "reset").Run()
+	}
+}
+
+func hasGitAuthorIdentity(dir string) bool {
+	hasName := os.Getenv("GIT_AUTHOR_NAME") != "" || gitConfigValue(dir, "user.name") != ""
+	hasEmail := os.Getenv("GIT_AUTHOR_EMAIL") != "" || gitConfigValue(dir, "user.email") != ""
+	return hasName && hasEmail
+}
+
+func gitConfigValue(dir, key string) string {
+	out, err := exec.Command("git", "-C", dir, "config", "--get", key).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

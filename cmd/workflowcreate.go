@@ -8,6 +8,7 @@ import (
 
 	wfclient "github.com/render-oss/cli/pkg/client/workflows"
 	"github.com/render-oss/cli/pkg/command"
+	"github.com/render-oss/cli/pkg/dashboard"
 	"github.com/render-oss/cli/pkg/dependencies"
 	"github.com/render-oss/cli/pkg/pointers"
 	"github.com/render-oss/cli/pkg/text"
@@ -16,6 +17,7 @@ import (
 	wfviews "github.com/render-oss/cli/pkg/tui/views/workflows"
 	"github.com/render-oss/cli/pkg/types"
 	"github.com/render-oss/cli/pkg/utils"
+	"github.com/render-oss/cli/pkg/workflow"
 )
 
 var workflowRuntimeValues = []string{
@@ -39,6 +41,8 @@ var WorkflowCreateCmd = &cobra.Command{
 	Long: `Create a new workflow service on Render.
 
 In interactive mode, a form guides you through the required fields.
+When all required flags (--name, --repo, --runtime, --build-command, --run-command)
+or --confirm are provided, the workflow is created directly without opening the form.
 In non-interactive mode, provide all required config with flags.
 
 Environment variables (non-interactive only for now):
@@ -55,12 +59,36 @@ Examples:
 `,
 }
 
+func hasRequiredWorkflowCreateFlags(input wfviews.WorkflowCreateInput) bool {
+	return pointers.ValueOrDefault(input.Name, "") != "" &&
+		pointers.ValueOrDefault(input.Repo, "") != "" &&
+		pointers.ValueOrDefault(input.Runtime, "") != "" &&
+		pointers.ValueOrDefault(input.BuildCommand, "") != "" &&
+		pointers.ValueOrDefault(input.RunCommand, "") != ""
+}
+
+func formatWorkflowCreatedText(w *wfclient.Workflow) string {
+	return text.FormatStringF("Created workflow %s (%s)\nDashboard: %s",
+		w.Name,
+		w.Id,
+		dashboard.ResourceURL(w.Id, workflow.WorkflowType),
+	)
+}
+
 func init() {
 	WorkflowCreateCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if command.GetConfirmFromContext(cmd.Context()) {
+			command.DefaultFormatNonInteractive(cmd)
+		}
+
 		var input wfviews.WorkflowCreateInput
 
 		if err := command.ParseCommand(cmd, args, &input); err != nil {
 			return fmt.Errorf("failed to parse input: %w", err)
+		}
+
+		if hasRequiredWorkflowCreateFlags(input) {
+			command.DefaultFormatNonInteractive(cmd)
 		}
 
 		envFiles, err := cmd.Flags().GetStringSlice("env-file")
@@ -78,9 +106,7 @@ func init() {
 
 		if nonInteractive, err := command.NonInteractive(cmd, func() (*wfclient.Workflow, error) {
 			return wfviews.CreateWorkflow(cmd.Context(), input)
-		}, func(w *wfclient.Workflow) string {
-			return text.FormatStringF("Created workflow %s (%s)", w.Name, w.Id)
-		}); err != nil {
+		}, formatWorkflowCreatedText); err != nil {
 			return err
 		} else if nonInteractive {
 			return nil

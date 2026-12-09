@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -415,6 +416,69 @@ func TestInitGitRepoUsesMainAsDefaultBranch(t *testing.T) {
 	repo, err := git.PlainOpen(dir)
 	require.NoError(t, err)
 
+	head, err := repo.Reference(plumbing.HEAD, false)
+	require.NoError(t, err)
+	assert.Equal(t, plumbing.SymbolicReference, head.Type())
+	assert.Equal(t, plumbing.Main, head.Target())
+}
+
+func TestInitGitRepoCreatesInitialCommitWhenIdentityConfigured(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not available")
+	}
+
+	t.Setenv("GIT_AUTHOR_NAME", "Test User")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test User")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".venv/\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.py"), []byte("print('hello')\n"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".venv"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".venv", "ignored.txt"), []byte("ignored\n"), 0o644))
+
+	require.NoError(t, InitGitRepo(dir))
+	assert.True(t, HasCommits(dir))
+
+	repo, err := git.PlainOpen(dir)
+	require.NoError(t, err)
+	head, err := repo.Head()
+	require.NoError(t, err)
+	assert.Equal(t, plumbing.Main, head.Name())
+
+	commit, err := repo.CommitObject(head.Hash())
+	require.NoError(t, err)
+	assert.Equal(t, "Initial commit\n", commit.Message)
+
+	_, err = commit.File("main.py")
+	assert.NoError(t, err, "main.py should be in initial commit")
+	_, err = commit.File(".venv/ignored.txt")
+	assert.Error(t, err, "ignored .venv files should not be committed")
+}
+
+func TestInitGitRepoHandlesMissingAuthorIdentityGracefully(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not available")
+	}
+
+	emptyConfig := filepath.Join(t.TempDir(), "empty-gitconfig")
+	require.NoError(t, os.WriteFile(emptyConfig, nil, 0o644))
+	t.Setenv("GIT_CONFIG_GLOBAL", emptyConfig)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_AUTHOR_NAME", "")
+	t.Setenv("GIT_AUTHOR_EMAIL", "")
+	t.Setenv("GIT_COMMITTER_NAME", "")
+	t.Setenv("GIT_COMMITTER_EMAIL", "")
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.py"), []byte("print('hello')\n"), 0o644))
+
+	require.NoError(t, InitGitRepo(dir))
+	assert.False(t, HasCommits(dir))
+
+	repo, err := git.PlainOpen(dir)
+	require.NoError(t, err)
 	head, err := repo.Reference(plumbing.HEAD, false)
 	require.NoError(t, err)
 	assert.Equal(t, plumbing.SymbolicReference, head.Type())

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -21,6 +22,9 @@ type mockInitDeps struct {
 	scaffoldFn          func(opts scaffold.Options) (*scaffold.Result, error)
 	installDepsFn       func(ctx context.Context, dir string, installCmd string) error
 	initGitFn           func(dir string) error
+	hasCommitsFn        func(dir string) bool
+	hasGHFn             func() bool
+	isLoggedInFn        func() bool
 }
 
 func (m *mockInitDeps) LocalRepoOverride(lang scaffold.Language) string {
@@ -68,6 +72,27 @@ func (m *mockInitDeps) InitGit(dir string) error {
 		return m.initGitFn(dir)
 	}
 	return nil
+}
+
+func (m *mockInitDeps) HasCommits(dir string) bool {
+	if m.hasCommitsFn != nil {
+		return m.hasCommitsFn(dir)
+	}
+	return true
+}
+
+func (m *mockInitDeps) HasGH() bool {
+	if m.hasGHFn != nil {
+		return m.hasGHFn()
+	}
+	return false
+}
+
+func (m *mockInitDeps) IsLoggedIn() bool {
+	if m.isLoggedInFn != nil {
+		return m.isLoggedInFn()
+	}
+	return true
 }
 
 // newNonInteractiveRunner creates a runner in non-interactive mode with captured output.
@@ -321,4 +346,104 @@ func TestRunnerNonInteractive_NonEmptyDirReturnsError(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists and is not empty")
+}
+
+func TestRunnerNonInteractive_NextStepsTailoredToGHAndLoginState(t *testing.T) {
+	t.Run("gh available and logged out", func(t *testing.T) {
+		deps := &mockInitDeps{
+			hasCommitsFn: func(dir string) bool { return true },
+			hasGHFn:      func() bool { return true },
+			isLoggedInFn: func() bool { return false },
+		}
+		runner, output := newNonInteractiveRunner(deps)
+
+		dir := t.TempDir() + "/my-wf"
+		err := runner.Run(context.Background(), WorkflowInitInput{
+			Language: "python",
+			Dir:      dir,
+			Git:      true,
+		})
+		require.NoError(t, err)
+
+		out := output.String()
+		assert.Contains(t, out, "gh repo create my-wf --private --source=. --push")
+		assert.Contains(t, out, "render login")
+		assert.Contains(t, out, "render workflows create")
+	})
+
+	t.Run("plain git and logged in", func(t *testing.T) {
+		deps := &mockInitDeps{
+			hasCommitsFn: func(dir string) bool { return true },
+			hasGHFn:      func() bool { return false },
+			isLoggedInFn: func() bool { return true },
+		}
+		runner, output := newNonInteractiveRunner(deps)
+
+		dir := t.TempDir() + "/my-wf"
+		err := runner.Run(context.Background(), WorkflowInitInput{
+			Language: "python",
+			Dir:      dir,
+			Git:      true,
+		})
+		require.NoError(t, err)
+
+		out := output.String()
+		assert.Contains(t, out, "git remote add origin <your-repo-url>")
+		assert.Contains(t, out, "git push -u origin main")
+		assert.NotContains(t, out, "render login")
+	})
+}
+
+func TestRunnerNonInteractive_ExistingGitDirDoesNotSuggestGitInit(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		hasCommits     bool
+		wantCommitStep bool
+	}{
+		{name: "existing .git with commits", hasCommits: true, wantCommitStep: false},
+		{name: "existing .git without commits", hasCommits: false, wantCommitStep: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initGitCalled := false
+			deps := &mockInitDeps{
+				scaffoldFn: func(opts scaffold.Options) (*scaffold.Result, error) {
+					require.NoError(t, os.MkdirAll(filepath.Join(opts.Dir, ".git"), 0o755))
+					return &scaffold.Result{
+						Dir:                opts.Dir,
+						Language:           opts.Language,
+						BuildCommand:       "pip install -r requirements.txt",
+						StartCommand:       "python main.py",
+						RenderBuildCommand: "pip install -r requirements.txt",
+						RenderStartCommand: "python main.py",
+					}, nil
+				},
+				initGitFn: func(dir string) error {
+					initGitCalled = true
+					return nil
+				},
+				hasCommitsFn: func(dir string) bool { return tc.hasCommits },
+				hasGHFn:      func() bool { return false },
+				isLoggedInFn: func() bool { return true },
+			}
+			runner, output := newNonInteractiveRunner(deps)
+
+			dir := filepath.Join(t.TempDir(), "existing-repo")
+			err := runner.Run(context.Background(), WorkflowInitInput{
+				Language: "python",
+				Dir:      dir,
+				Git:      true,
+			})
+			require.NoError(t, err)
+			assert.False(t, initGitCalled, "InitGit should be skipped when .git already exists")
+
+			out := output.String()
+			assert.NotContains(t, out, "git init -b main")
+			assert.Contains(t, out, "--repo .")
+			if tc.wantCommitStep {
+				assert.Contains(t, out, `git add . && git commit -m "Initial commit"`)
+			} else {
+				assert.NotContains(t, out, `git add . && git commit -m "Initial commit"`)
+			}
+		})
+	}
 }

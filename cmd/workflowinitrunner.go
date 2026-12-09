@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/render-oss/cli/pkg/command"
+	"github.com/render-oss/cli/pkg/config"
 	renderstyle "github.com/render-oss/cli/pkg/style"
 	"github.com/render-oss/cli/pkg/utils"
 	"github.com/render-oss/cli/pkg/workflows/scaffold"
@@ -30,6 +31,9 @@ type InitDeps interface {
 	Scaffold(opts scaffold.Options) (*scaffold.Result, error)
 	InstallDeps(ctx context.Context, dir string, installCmd string) error
 	InitGit(dir string) error
+	HasCommits(dir string) bool
+	HasGH() bool
+	IsLoggedIn() bool
 }
 
 // defaultInitDeps delegates to real implementations.
@@ -73,6 +77,20 @@ func (d *defaultInitDeps) InstallDeps(ctx context.Context, dir string, installCm
 
 func (d *defaultInitDeps) InitGit(dir string) error {
 	return scaffold.InitGitRepo(dir)
+}
+
+func (d *defaultInitDeps) HasCommits(dir string) bool {
+	return scaffold.HasCommits(dir)
+}
+
+func (d *defaultInitDeps) HasGH() bool {
+	_, err := exec.LookPath("gh")
+	return err == nil
+}
+
+func (d *defaultInitDeps) IsLoggedIn() bool {
+	_, err := config.DefaultAPIConfig()
+	return err == nil
 }
 
 // WorkflowInitRunner orchestrates the workflows init flow.
@@ -456,7 +474,7 @@ func (r *WorkflowInitRunner) Run(ctx context.Context, input WorkflowInitInput) e
 
 	// Build and execute setup steps
 	var result *scaffold.Result
-	var depsInstalled, gitInitialized bool
+	var depsInstalled, gitInitialized, gitCommitted bool
 
 	var steps []SetupStep
 
@@ -503,6 +521,15 @@ func (r *WorkflowInitRunner) Run(ctx context.Context, input WorkflowInitInput) e
 			Label:       "Git repository initialized",
 			FailLabel:   "Git initialization failed",
 			ActiveLabel: "Initializing Git repository...",
+			Detail: func() string {
+				if gitCommitted {
+					return "Created initial commit on main"
+				}
+				if gitInitialized {
+					return "Skipped initial commit (configure git user.name and user.email)"
+				}
+				return ""
+			},
 			Run: func() error {
 				gitDir := filepath.Join(absDir, ".git")
 				if _, statErr := os.Stat(gitDir); !os.IsNotExist(statErr) {
@@ -512,6 +539,7 @@ func (r *WorkflowInitRunner) Run(ctx context.Context, input WorkflowInitInput) e
 					return err
 				}
 				gitInitialized = true
+				gitCommitted = r.deps.HasCommits(absDir)
 				return nil
 			},
 		})
@@ -558,11 +586,20 @@ func (r *WorkflowInitRunner) Run(ctx context.Context, input WorkflowInitInput) e
 		installSkillNonInteractive(r.cmd)
 	}
 
+	_, gitStatErr := os.Stat(filepath.Join(absDir, ".git"))
+	hasGitRepo := gitInitialized || gitStatErr == nil
+	hasCommits := gitCommitted || (hasGitRepo && r.deps.HasCommits(absDir))
+
 	// Brief pause before next steps output
 	if r.interactive {
 		time.Sleep(400 * time.Millisecond)
 	}
-	command.Println(r.cmd, "%s", formatNextSteps(result, input.Dir, gitInitialized))
+	command.Println(r.cmd, "%s", formatNextSteps(result, input.Dir, nextStepsOptions{
+		GitInitialized: hasGitRepo,
+		GitCommitted:   hasCommits,
+		HasGH:          r.deps.HasGH(),
+		LoggedIn:       r.deps.IsLoggedIn(),
+	}))
 
 	return nil
 }

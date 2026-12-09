@@ -26,10 +26,10 @@ func Open(url string) error {
 }
 
 func OpenResource(id, resourceType string) error {
-	return Open(resourceURL(id, resourceType))
+	return Open(ResourceURL(id, resourceType))
 }
 
-func resourceURL(id string, resourceType string) string {
+func ResourceURL(id string, resourceType string) string {
 	dashURL := config.DashboardURL()
 
 	resourceTypePathSegment := pathSegmentFromResourceType(resourceType)
@@ -39,7 +39,7 @@ func resourceURL(id string, resourceType string) string {
 }
 
 func OpenDeploy(resourceID, resourceType, deployID string) error {
-	dashURL := resourceURL(resourceID, resourceType)
+	dashURL := ResourceURL(resourceID, resourceType)
 
 	dashURL = fmt.Sprintf("%s/deploys/%s", dashURL, deployID)
 
@@ -48,7 +48,7 @@ func OpenDeploy(resourceID, resourceType, deployID string) error {
 
 func OpenVersion(workflowID, versionID string) error {
 	// TODO TBD on path naming/visibility down the line
-	dashURL := resourceURL(workflowID, workflow.WorkflowType)
+	dashURL := ResourceURL(workflowID, workflow.WorkflowType)
 	return Open(fmt.Sprintf("%s/versions/%s", dashURL, versionID))
 }
 

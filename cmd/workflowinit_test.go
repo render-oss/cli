@@ -65,7 +65,7 @@ func TestFormatNextSteps_RendersAllSteps(t *testing.T) {
 		},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "./my-project", false))
+	out := ansi.Strip(formatNextSteps(result, "./my-project", nextStepsOptions{}))
 
 	assert.Contains(t, out, "1.")
 	assert.Contains(t, out, "2.")
@@ -89,7 +89,7 @@ func TestFormatNextSteps_InterpolatesPlaceholders(t *testing.T) {
 		},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "./app", false))
+	out := ansi.Strip(formatNextSteps(result, "./app", nextStepsOptions{}))
 
 	assert.NotContains(t, out, "{{buildCommand}}")
 	assert.NotContains(t, out, "{{startCommand}}")
@@ -106,7 +106,7 @@ func TestFormatNextSteps_InterpolatesDirPlaceholder(t *testing.T) {
 		},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "./my-workflows", false))
+	out := ansi.Strip(formatNextSteps(result, "./my-workflows", nextStepsOptions{}))
 
 	assert.NotContains(t, out, "{{dir}}")
 	assert.Contains(t, out, "./my-workflows")
@@ -179,7 +179,7 @@ func TestBuildDeployCommand_ParsesAgainstWorkflowCreateCmd(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lines := buildDeployCommand(tt.dir, tt.runtime, tt.buildCmd, tt.runCmd, false)
+			lines := buildDeployCommand(tt.dir, tt.runtime, tt.buildCmd, tt.runCmd, "", false)
 			cmdLine := reassembleCommand(lines)
 			cmdLine = strings.TrimPrefix(cmdLine, "render workflows create ")
 
@@ -191,6 +191,7 @@ func TestBuildDeployCommand_ParsesAgainstWorkflowCreateCmd(t *testing.T) {
 			cmd.Flags().String("build-command", "", "")
 			cmd.Flags().String("run-command", "", "")
 			cmd.Flags().String("runtime", "", "")
+			cmd.Flags().String("root-directory", "", "")
 
 			cmd.SetArgs(splitShellArgs(t, cmdLine))
 
@@ -217,12 +218,18 @@ func TestBuildDeployCommand_ParsesAgainstWorkflowCreateCmd(t *testing.T) {
 }
 
 func TestBuildDeployCommand_IncludesAllRequiredFlags(t *testing.T) {
-	lines := buildDeployCommand("test", "node", "npm install", "npm start", false)
+	lines := buildDeployCommand("test", "node", "npm install", "npm start", "", false)
 	combined := strings.Join(lines, " ")
 
 	for _, flag := range []string{"--name", "--runtime", "--build-command", "--run-command", "--repo"} {
 		assert.Contains(t, combined, flag, "deploy command must include %s", flag)
 	}
+}
+
+func TestBuildDeployCommand_RootDirectory(t *testing.T) {
+	assert.NotContains(t, strings.Join(buildDeployCommand("test", "node", "npm install", "npm start", "", true), " "), "--root-directory")
+	assert.NotContains(t, strings.Join(buildDeployCommand("test", "node", "npm install", "npm start", ".", true), " "), "--root-directory")
+	assert.Contains(t, strings.Join(buildDeployCommand("test", "node", "npm install", "npm start", "workflows", true), " "), `--root-directory "workflows"`)
 }
 
 func TestFormatNextSteps_IncludesDeployStep(t *testing.T) {
@@ -233,12 +240,32 @@ func TestFormatNextSteps_IncludesDeployStep(t *testing.T) {
 		NextSteps:          []scaffold.NextStep{},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "my-workflow", false))
+	out := ansi.Strip(formatNextSteps(result, "my-workflow", nextStepsOptions{LoggedIn: true}))
 
 	assert.Contains(t, out, "render workflows create")
 	assert.Contains(t, out, "--name")
 	assert.Contains(t, out, "--runtime node")
 	assert.Contains(t, out, "<your-repo-url>")
+	assert.NotContains(t, out, "render login")
+}
+
+func TestFormatNextSteps_LoggedOutIncludesRenderLogin(t *testing.T) {
+	result := &scaffold.Result{
+		Language:           scaffold.TypeScript,
+		RenderBuildCommand: "npm install",
+		RenderStartCommand: "npm start",
+	}
+
+	out := ansi.Strip(formatNextSteps(result, "my-workflow", nextStepsOptions{
+		GitInitialized: true,
+		GitCommitted:   true,
+		LoggedIn:       false,
+	}))
+
+	loginIdx := strings.Index(out, "render login")
+	createIdx := strings.Index(out, "render workflows create")
+	require.Greater(t, loginIdx, -1, "expected render login when logged out")
+	require.Greater(t, createIdx, loginIdx, "render login should appear right above render workflows create")
 }
 
 func TestFormatNextSteps_UsesLocalRepoWhenGitInitialized(t *testing.T) {
@@ -249,15 +276,78 @@ func TestFormatNextSteps_UsesLocalRepoWhenGitInitialized(t *testing.T) {
 		NextSteps:          []scaffold.NextStep{},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "my-workflow", true))
+	out := ansi.Strip(formatNextSteps(result, "my-workflow", nextStepsOptions{
+		GitInitialized: true,
+		GitCommitted:   true,
+		HasGH:          true,
+		LoggedIn:       true,
+	}))
 
+	assert.Contains(t, out, "gh repo create my-workflow --private --source=. --push")
 	assert.Contains(t, out, "--repo .")
 	assert.NotContains(t, out, "<your-repo-url>")
 	assert.Contains(t, out, "my-workflow directory")
 }
 
+func TestBuildGitPushStep(t *testing.T) {
+	tests := []struct {
+		name     string
+		relDir   string
+		opts     nextStepsOptions
+		wantCmds []string
+	}{
+		{
+			name:   "gh available with initial commit",
+			relDir: "./workflows-demo",
+			opts:   nextStepsOptions{GitInitialized: true, GitCommitted: true, HasGH: true},
+			wantCmds: []string{
+				"gh repo create workflows-demo --private --source=. --push",
+			},
+		},
+		{
+			name:   "gh available without initial commit",
+			relDir: "./workflows-demo",
+			opts:   nextStepsOptions{GitInitialized: true, GitCommitted: false, HasGH: true},
+			wantCmds: []string{
+				`git add . && git commit -m "Initial commit"`,
+				"gh repo create workflows-demo --private --source=. --push",
+			},
+		},
+		{
+			name:   "plain git with initial commit",
+			relDir: "./workflows-demo",
+			opts:   nextStepsOptions{GitInitialized: true, GitCommitted: true, HasGH: false},
+			wantCmds: []string{
+				"git remote add origin <your-repo-url>",
+				"git push -u origin main",
+			},
+		},
+		{
+			name:   "plain git without git init",
+			relDir: "./workflows-demo",
+			opts:   nextStepsOptions{GitInitialized: false, GitCommitted: false, HasGH: false},
+			wantCmds: []string{
+				`git init -b main && git add . && git commit -m "Initial commit"`,
+				"git remote add origin <your-repo-url>",
+				"git push -u origin main",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			step := buildGitPushStep(tc.relDir, tc.opts)
+			var got []string
+			for _, cmdLines := range step.Commands {
+				got = append(got, strings.Join(cmdLines, "\n"))
+			}
+			assert.Equal(t, tc.wantCmds, got)
+		})
+	}
+}
+
 func TestBuildDeployCommand_LocalRepoFlag(t *testing.T) {
-	lines := buildDeployCommand("test", "node", "npm install", "npm start", true)
+	lines := buildDeployCommand("test", "node", "npm install", "npm start", "", true)
 	combined := strings.Join(lines, " ")
 	assert.Contains(t, combined, "--repo .")
 	assert.NotContains(t, combined, "<your-repo-url>")
@@ -267,47 +357,68 @@ func TestBuildDeployStep(t *testing.T) {
 	tests := []struct {
 		name           string
 		relDir         string
-		gitInitialized bool
+		workflowsRoot  string
+		opts           nextStepsOptions
 		wantRepoArg    string
 		wantHint       string
 		wantName       string
+		wantLogin      bool
+		wantRootDirArg string
 	}{
 		{
-			name:           "placeholder URL when git not initialized",
-			relDir:         "./my-workflow",
-			gitInitialized: false,
-			wantRepoArg:    "--repo <your-repo-url>",
-			wantHint:       "Replace <your-repo-url> with your Git repository URL.",
-			wantName:       "my-workflow",
+			name:        "placeholder URL when git not initialized",
+			relDir:      "./my-workflow",
+			opts:        nextStepsOptions{GitInitialized: false, LoggedIn: true},
+			wantRepoArg: "--repo <your-repo-url>",
+			wantHint:    "Replace <your-repo-url> with your Git repository URL.",
+			wantName:    "my-workflow",
 		},
 		{
-			name:           "local repo when git initialized",
-			relDir:         "./my-workflow",
-			gitInitialized: true,
-			wantRepoArg:    "--repo .",
-			wantHint:       "Run this from the ./my-workflow directory after pushing to your Git provider.",
-			wantName:       "my-workflow",
+			name:        "local repo when git initialized and logged out",
+			relDir:      "./my-workflow",
+			opts:        nextStepsOptions{GitInitialized: true, LoggedIn: false},
+			wantRepoArg: "--repo .",
+			wantHint:    "Run this from the ./my-workflow directory after pushing to your Git provider.",
+			wantName:    "my-workflow",
+			wantLogin:   true,
 		},
 		{
-			name:           "derives name from basename of nested path",
+			name:           "derives name from basename and includes non-root workflowsRoot",
 			relDir:         "./some/nested/project",
-			gitInitialized: true,
+			workflowsRoot:  "workflows",
+			opts:           nextStepsOptions{GitInitialized: true, LoggedIn: true},
 			wantRepoArg:    "--repo .",
 			wantHint:       "Run this from the ./some/nested/project directory after pushing to your Git provider.",
 			wantName:       "project",
+			wantRootDirArg: `--root-directory "workflows"`,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildDeployStep(tc.relDir, "node", "npm install", "npm start", tc.gitInitialized)
+			got := buildDeployStep(tc.relDir, "node", "npm install", "npm start", tc.workflowsRoot, tc.opts)
 
 			assert.Equal(t, "Deploy your workflow on Render:", got.Label)
 			assert.Equal(t, tc.wantHint, got.Hint)
 
-			combined := strings.Join(got.CmdLines, " ")
+			var flat []string
+			for _, cmdLines := range got.Commands {
+				flat = append(flat, strings.Join(cmdLines, " "))
+			}
+			combined := strings.Join(flat, "\n")
+
 			assert.Contains(t, combined, tc.wantRepoArg)
 			assert.Contains(t, combined, fmt.Sprintf("--name %q", tc.wantName))
+			if tc.wantLogin {
+				assert.Contains(t, combined, "render login")
+			} else {
+				assert.NotContains(t, combined, "render login")
+			}
+			if tc.wantRootDirArg != "" {
+				assert.Contains(t, combined, tc.wantRootDirArg)
+			} else {
+				assert.NotContains(t, combined, "--root-directory")
+			}
 		})
 	}
 }
@@ -320,17 +431,20 @@ func TestFormatNextSteps_SkipsLegacyDeployStep(t *testing.T) {
 		NextSteps: []scaffold.NextStep{
 			{Label: "Build your project", Command: "npm install"},
 			{Label: "Deploy your workflow service to Render", Hint: "Legacy hint from template"},
+			{Label: "Deploy to Render", Hint: "Second legacy deploy hint"},
 		},
 	}
 
-	out := ansi.Strip(formatNextSteps(result, "my-workflow", false))
+	out := ansi.Strip(formatNextSteps(result, "my-workflow", nextStepsOptions{LoggedIn: true}))
 
-	// Legacy step should be filtered out
+	// Both legacy deploy step variants should be filtered out
 	assert.NotContains(t, out, "Deploy your workflow service to Render")
 	assert.NotContains(t, out, "Legacy hint from template")
+	assert.NotContains(t, out, "Second legacy deploy hint")
 
-	// Remaining template step + our own deploy step should be present
+	// Remaining template step + git push step + our own deploy step should be present
 	assert.Contains(t, out, "1. Build your project")
-	assert.Contains(t, out, "2.")
+	assert.Contains(t, out, "2. Push your project repo")
+	assert.Contains(t, out, "3. Deploy your workflow on Render:")
 	assert.Contains(t, out, "render workflows create")
 }

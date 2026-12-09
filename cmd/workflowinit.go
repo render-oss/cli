@@ -119,7 +119,14 @@ func shellWrap(cmd string, width int, contIndent int) string {
 	return b.String()
 }
 
-func formatNextSteps(result *scaffold.Result, relDir string, gitInitialized bool) string {
+type nextStepsOptions struct {
+	GitInitialized bool
+	GitCommitted   bool
+	HasGH          bool
+	LoggedIn       bool
+}
+
+func formatNextSteps(result *scaffold.Result, relDir string, opts nextStepsOptions) string {
 	dim := lipgloss.NewStyle().Foreground(renderstyle.ColorDeprioritized)
 	info := lipgloss.NewStyle().Foreground(renderstyle.ColorInfo)
 
@@ -170,25 +177,29 @@ func formatNextSteps(result *scaffold.Result, relDir string, gitInitialized bool
 		Foreground(renderstyle.ColorWarning).
 		Bold(true)
 
-	formatMultilineStep := func(n int, label string, cmdLines []string, hint string) {
+	styleLineWithPlaceholder := func(line string) string {
+		if idx := strings.Index(line, "<"); idx >= 0 {
+			if end := strings.Index(line[idx:], ">"); end >= 0 {
+				placeholder := line[idx : idx+end+1]
+				return cmdStyle.Render(line[:idx]) +
+					placeholderStyle.Render(placeholder) +
+					cmdStyle.Render(line[idx+end+1:])
+			}
+		}
+		return cmdStyle.Render(line)
+	}
+
+	formatCommandStep := func(n int, label string, commands [][]string, hint string) {
 		styledLabel := lipgloss.NewStyle().Bold(true).Width(labelWidth).Render(label)
 		fmt.Fprintf(&b, "%s%s %s\n", outerIndent, info.Render(fmt.Sprintf("%d.", n)), styledLabel)
-		if len(cmdLines) > 0 {
-			fmt.Fprintf(&b, "%s%s %s\n", indent, dim.Render("$"), cmdStyle.Render(cmdLines[0]))
-			contIndent := indent + "  "
+		contIndent := indent + "  "
+		for _, cmdLines := range commands {
+			if len(cmdLines) == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, "%s%s %s\n", indent, dim.Render("$"), styleLineWithPlaceholder(cmdLines[0]))
 			for _, line := range cmdLines[1:] {
-				// Highlight placeholders in a different color
-				if idx := strings.Index(line, "<"); idx >= 0 {
-					if end := strings.Index(line[idx:], ">"); end >= 0 {
-						placeholder := line[idx : idx+end+1]
-						styled := cmdStyle.Render(line[:idx]) +
-							placeholderStyle.Render(placeholder) +
-							cmdStyle.Render(line[idx+end+1:])
-						fmt.Fprintf(&b, "%s%s\n", contIndent, styled)
-						continue
-					}
-				}
-				fmt.Fprintf(&b, "%s%s\n", contIndent, cmdStyle.Render(line))
+				fmt.Fprintf(&b, "%s%s\n", contIndent, styleLineWithPlaceholder(line))
 			}
 		}
 		if hint != "" {
@@ -226,13 +237,13 @@ func formatNextSteps(result *scaffold.Result, relDir string, gitInitialized bool
 		return s
 	}
 
-	// Filter out the legacy template-defined deploy step. Templates still
-	// include it for compatibility with older CLI versions (up to 2.15.1), but
-	// now the CLI version renders its own deploy step below with a
-	// pre-populated `render workflows create` command.
+	// Filter out legacy template-defined deploy steps. Templates still
+	// include one for compatibility with older CLI versions, but the CLI
+	// renders its own deploy step below with a pre-populated
+	// `render workflows create` command.
 	templateSteps := make([]scaffold.NextStep, 0, len(result.NextSteps))
 	for _, step := range result.NextSteps {
-		if step.Label == "Deploy your workflow service to Render" {
+		if isLegacyDeployStep(step.Label) {
 			continue
 		}
 		templateSteps = append(templateSteps, step)
@@ -254,11 +265,12 @@ func formatNextSteps(result *scaffold.Result, relDir string, gitInitialized bool
 		fmt.Fprintf(&b, "\n")
 	}
 
-	formatStep(len(templateSteps)+1, "Push your project repo to your Git provider", "", "Render can pull from GitHub, GitLab, or Bitbucket.")
+	gitPush := buildGitPushStep(relDir, opts)
+	formatCommandStep(len(templateSteps)+1, gitPush.Label, gitPush.Commands, gitPush.Hint)
 	fmt.Fprintf(&b, "\n")
 
-	deploy := buildDeployStep(relDir, string(result.Language), result.RenderBuildCommand, result.RenderStartCommand, gitInitialized)
-	formatMultilineStep(len(templateSteps)+2, deploy.Label, deploy.CmdLines, deploy.Hint)
+	deploy := buildDeployStep(relDir, string(result.Language), result.RenderBuildCommand, result.RenderStartCommand, result.WorkflowsRoot, opts)
+	formatCommandStep(len(templateSteps)+2, deploy.Label, deploy.Commands, deploy.Hint)
 
 	// Call to action
 	fmt.Fprintf(&b, "\n")
@@ -268,46 +280,112 @@ func formatNextSteps(result *scaffold.Result, relDir string, gitInitialized bool
 	return b.String()
 }
 
-// deployStep bundles the label, command lines, and hint for the final
-// "Deploy your workflow on Render" step, so its content can be tested
-// without going through the styling/rendering path.
-type deployStep struct {
+// isLegacyDeployStep reports whether a template-defined next step is a
+// deploy-to-Render instruction superseded by the CLI's generated deploy step.
+func isLegacyDeployStep(label string) bool {
+	norm := strings.TrimSpace(strings.TrimSuffix(strings.ToLower(label), ":"))
+	return strings.HasPrefix(norm, "deploy") && strings.Contains(norm, "render")
+}
+
+// commandStep bundles a step label, one or more shell commands (each possibly
+// multi-line), and a hint so its content can be tested without styling.
+type commandStep struct {
 	Label    string
-	CmdLines []string
+	Commands [][]string
 	Hint     string
 }
 
-// buildDeployStep assembles the deploy step.
-func buildDeployStep(relDir, runtime, buildCmd, runCmd string, gitInitialized bool) deployStep {
+// buildGitPushStep assembles concrete Git push instructions tailored to whether
+// Git was initialized, whether an initial commit exists, and whether `gh` is
+// available on PATH.
+func buildGitPushStep(relDir string, opts nextStepsOptions) commandStep {
 	name := filepath.Base(relDir)
-	hint := "Replace <your-repo-url> with your Git repository URL."
-	if gitInitialized {
-		hint = fmt.Sprintf("Run this from the %s directory after pushing to your Git provider.", relDir)
+	var cmds [][]string
+
+	switch {
+	case !opts.GitInitialized:
+		cmds = append(cmds, []string{`git init -b main && git add . && git commit -m "Initial commit"`})
+	case !opts.GitCommitted:
+		cmds = append(cmds, []string{`git add . && git commit -m "Initial commit"`})
 	}
-	return deployStep{
-		Label:    "Deploy your workflow on Render:",
-		CmdLines: buildDeployCommand(name, runtime, buildCmd, runCmd, gitInitialized),
+
+	if opts.HasGH {
+		cmds = append(cmds, []string{fmt.Sprintf("gh repo create %s --private --source=. --push", name)})
+		hint := fmt.Sprintf("Run this from the %s directory to create a private GitHub repository and push.", relDir)
+		return commandStep{
+			Label:    "Push your project repo to GitHub",
+			Commands: cmds,
+			Hint:     hint,
+		}
+	}
+
+	cmds = append(cmds,
+		[]string{"git remote add origin <your-repo-url>"},
+		[]string{"git push -u origin main"},
+	)
+	hint := fmt.Sprintf("Create an empty repository on GitHub, GitLab, or Bitbucket, then run these commands from %s.", relDir)
+	return commandStep{
+		Label:    "Push your project repo to your Git provider",
+		Commands: cmds,
 		Hint:     hint,
 	}
+}
+
+// buildDeployStep assembles the deploy step, prepending `render login` when the
+// user is not currently authenticated.
+func buildDeployStep(relDir, runtime, buildCmd, runCmd, workflowsRoot string, opts nextStepsOptions) commandStep {
+	name := filepath.Base(relDir)
+	hint := "Replace <your-repo-url> with your Git repository URL."
+	if opts.GitInitialized {
+		hint = fmt.Sprintf("Run this from the %s directory after pushing to your Git provider.", relDir)
+	}
+
+	var cmds [][]string
+	if !opts.LoggedIn {
+		cmds = append(cmds, []string{"render login"})
+	}
+	cmds = append(cmds, buildDeployCommand(name, runtime, buildCmd, runCmd, workflowsRoot, opts.GitInitialized))
+
+	return commandStep{
+		Label:    "Deploy your workflow on Render:",
+		Commands: cmds,
+		Hint:     hint,
+	}
+}
+
+func normalizeWorkflowsRoot(root string) string {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(root))
+	if cleaned == "." {
+		return ""
+	}
+	return cleaned
 }
 
 // buildDeployCommand returns the lines of a multi-line `render workflows create`
 // command pre-populated with values from the scaffolded project. When
 // localRepo is true, the command emits `--repo .` to infer the URL from the
 // local git remote instead of a placeholder.
-func buildDeployCommand(name, runtime, buildCmd, runCmd string, localRepo bool) []string {
+func buildDeployCommand(name, runtime, buildCmd, runCmd, workflowsRoot string, localRepo bool) []string {
 	repoArg := "  --repo <your-repo-url>"
 	if localRepo {
 		repoArg = "  --repo ."
 	}
-	return []string{
+	lines := []string{
 		"render workflows create \\",
 		fmt.Sprintf("  --name %q \\", name),
 		fmt.Sprintf("  --runtime %s \\", runtime),
 		fmt.Sprintf("  --build-command %q \\", buildCmd),
 		fmt.Sprintf("  --run-command %q \\", runCmd),
-		repoArg,
 	}
+	if rootDir := normalizeWorkflowsRoot(workflowsRoot); rootDir != "" {
+		lines = append(lines, fmt.Sprintf("  --root-directory %q \\", rootDir))
+	}
+	lines = append(lines, repoArg)
+	return lines
 }
 
 func init() {
