@@ -1,8 +1,21 @@
 # Changelog
 
-## Unreleased
+## [2.42.0] - 2026-12-08
 
+### Added
+
+- `render ea blueprints list` to list the Blueprints in the active workspace (public alpha)
+- `render workflows dev` now runs flows that call `ctx.sleep` and `ctx.invoke`. Sleeps run in real time, as on Render. A run that is sleeping or waiting on invoked tasks has the `paused` status, and the terminal shows `sleeping until <time>` or `waiting on <child run IDs>`
+
+### Changed
+
+- `render workflows dev` now records the completion order of concurrent steps from current Workflows SDKs, so a replayed flow sees its async steps complete in the same order
 - Updated Go to 1.27.5
+
+### Fixed
+
+- `render skills list` no longer panics with `--output` or without a TTY
+- Without a TTY, bare `render skills` now prints help, `render skills remove` asks for `--skill` or `--all`, and `render skills update` exits with an error that points to `render skills install`, instead of panicking
 
 ## [2.41.1] - 2026-12-03
 
