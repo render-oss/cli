@@ -17,6 +17,8 @@ func newSignalsCmd(children ...*cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "signals",
 		Short: "Send signals to flow runs",
+		// Hidden until custom signals are supported (WOR-2241).
+		Hidden: true,
 	}
 	cmd.AddCommand(children...)
 	return cmd
