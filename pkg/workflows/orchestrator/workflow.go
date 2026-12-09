@@ -171,6 +171,10 @@ func (a *workflowAttempt) stepCompletion(req taskserver.StepCompleteRequest) (st
 		return store.StepCompletion{}, errors.New("an outcome has an output or a final_attempt, not both")
 	}
 
+	if err := validateCompletionBatch(req.CompletionBatch); err != nil {
+		return store.StepCompletion{}, err
+	}
+
 	output, err := payloadData(outcome.Output)
 	if err != nil {
 		return store.StepCompletion{}, err
@@ -179,6 +183,7 @@ func (a *workflowAttempt) stepCompletion(req taskserver.StepCompleteRequest) (st
 		WorkflowAttempt: a.attempt,
 		CompletedAt:     outcome.CompletedAt,
 		Output:          output,
+		CompletionBatch: req.CompletionBatch,
 	}
 
 	final := outcome.FinalAttempt
@@ -211,6 +216,13 @@ func (a *workflowAttempt) stepCompletion(req taskserver.StepCompleteRequest) (st
 		EndedAt:         final.EndedAt,
 	}
 	return completion, nil
+}
+
+func validateCompletionBatch(batch *int32) error {
+	if batch != nil && *batch < 1 {
+		return fmt.Errorf("completion_batch %d must be at least 1", *batch)
+	}
+	return nil
 }
 
 // jsonSerializer is the Payload serializer for JSON, the only one the SDK sends.
@@ -306,7 +318,7 @@ func (a *workflowAttempt) StepSleep(_ context.Context, req taskserver.SleepReque
 // can.
 func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequest) (taskserver.PostWaitResponseObject, error) {
 	steps, ok := a.waitSteps(req.Targets)
-	if !ok {
+	if !ok || validateCompletionBatch(req.CompletionBatch) != nil {
 		return taskserver.PostWait400Response{}, nil
 	}
 
@@ -322,7 +334,7 @@ func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequ
 	now := a.coordinator.store.Now()
 	var wait suspendSignal
 	for _, step := range steps {
-		step, err := a.resolve(step, now)
+		step, err := a.resolve(step, now, req.CompletionBatch)
 		if err != nil {
 			return nil, err
 		}
@@ -386,7 +398,7 @@ func (a *workflowAttempt) waitable(step taskserver.StepRecord) bool {
 // resolve completes an open invoked step whose child has finished, or an
 // open sleep step whose wake time has passed. Otherwise it returns the step
 // unchanged.
-func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time) (taskserver.StepRecord, error) {
+func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time, batch *int32) (taskserver.StepRecord, error) {
 	if step.CompletedAt != nil {
 		return step, nil
 	}
@@ -396,20 +408,20 @@ func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time) (ta
 		if step.WakeAt.After(now) {
 			return step, nil
 		}
-		step, _, err := a.coordinator.store.CompleteStep(a.runID, seq, store.StepCompletion{WorkflowAttempt: a.attempt})
+		step, _, err := a.coordinator.store.CompleteStep(a.runID, seq, store.StepCompletion{WorkflowAttempt: a.attempt, CompletionBatch: batch})
 		return step, err
 	case store.StepTypeInvoke:
 		complete, taskErr, done := a.coordinator.subtaskOutcome(a.coordinator.store.GetTaskRun(*step.ChildRunId))
 		if !done {
 			return step, nil
 		}
-		return a.completeInvokeStep(seq, complete, taskErr)
+		return a.completeInvokeStep(seq, complete, taskErr, batch)
 	}
 	return step, nil
 }
 
-func (a *workflowAttempt) completeInvokeStep(seq int, complete *taskserver.TaskComplete, taskErr *taskserver.TaskError) (taskserver.StepRecord, error) {
-	completion := store.StepCompletion{WorkflowAttempt: a.attempt}
+func (a *workflowAttempt) completeInvokeStep(seq int, complete *taskserver.TaskComplete, taskErr *taskserver.TaskError, batch *int32) (taskserver.StepRecord, error) {
+	completion := store.StepCompletion{WorkflowAttempt: a.attempt, CompletionBatch: batch}
 	if taskErr != nil {
 		completion.Error = &taskserver.StepError{Name: "TaskError", Message: taskErr.Details, Stack: taskErr.StackTrace}
 	} else if complete != nil {

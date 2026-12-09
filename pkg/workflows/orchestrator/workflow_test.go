@@ -890,6 +890,46 @@ func TestWorkflowInvokedTask(t *testing.T) {
 	require.Equal(t, []byte(`["inv-1"]`), *step.Output)
 }
 
+func TestWorkflowCompletionBatch(t *testing.T) {
+	h := newWorkflowHarness(t, workflowTasks)
+	run := h.start(t, "wf")
+	first := h.next(t, run.ID)
+
+	startStep(t, first, 0, []byte(`[]`))
+	inline := taskserver.StepCompleteRequest{
+		SessionId: run.ID, Key: key(0),
+		Outcome: taskserver.StepOutcome{CompletedAt: time.Now(), Output: jsonPayload([]byte(`["ok"]`))},
+	}
+	inline.CompletionBatch = pointers.From(int32(0))
+	require.Equal(t, http.StatusBadRequest, postComplete(t, first, inline).StatusCode(), "a batch under 1")
+	inline.CompletionBatch = pointers.From(int32(1))
+	require.True(t, postComplete(t, first, inline).JSON200.Applied)
+
+	childID := invoke(t, first, 1)
+	callback(t, h.next(t, childID), taskserver.CallbackRequest{Complete: &taskserver.TaskComplete{Output: []byte(`["inv-1"]`)}})
+	h.requireStatus(t, childID, store.TaskRunStatusComplete)
+
+	waitBatch := func(batch int32) *taskserver.PostWaitResponse {
+		resp, err := first.client.PostWaitWithResponse(context.Background(), taskserver.WaitTargetsRequest{
+			Targets: []taskserver.WaitTarget{{StepKey: key(1)}}, CompletionBatch: pointers.From(batch),
+		})
+		require.NoError(t, err)
+		return resp
+	}
+	require.Equal(t, http.StatusBadRequest, waitBatch(0).StatusCode(), "a batch under 1")
+	requireResolved(t, waitBatch(2), true)
+	requireResolved(t, waitBatch(3), true)
+
+	callback(t, first, taskserver.CallbackRequest{Error: &taskserver.TaskError{
+		Details: "crash", Reason: pointers.From(taskserver.TaskErrorReasonSystemError),
+	}})
+	second := h.next(t, run.ID)
+	steps := *getInput(t, second).History.Steps
+	require.Len(t, steps, 2)
+	require.Equal(t, int32(1), *steps[0].CompletionBatch)
+	require.Equal(t, int32(2), *steps[1].CompletionBatch, "a step keeps the batch that first completed it")
+}
+
 func TestWorkflowDeterminismErrorEndsRun(t *testing.T) {
 	h := newWorkflowHarness(t, workflowTasks)
 	run := h.start(t, "wf")

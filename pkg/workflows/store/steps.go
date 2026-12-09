@@ -36,6 +36,8 @@ type StepCompletion struct {
 	// FinalAttempt is the failed attempt that ended an inline step. It is
 	// recorded together with the outcome, or not at all.
 	FinalAttempt *taskserver.StepAttemptRecord
+	// CompletionBatch is nil from SDKs that predate it.
+	CompletionBatch *int32
 }
 
 // StartStep writes a step's start row. The first writer wins: when a row
@@ -113,6 +115,7 @@ func (s *TaskStore) CompleteStep(taskRunID string, seq int, c StepCompletion) (t
 	row.WorkflowAttempt = c.WorkflowAttempt
 	row.Output = c.Output
 	row.Error = c.Error
+	row.CompletionBatch = c.CompletionBatch
 	return *row, true, nil
 }
 

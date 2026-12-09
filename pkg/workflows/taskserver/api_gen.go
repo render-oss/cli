@@ -230,6 +230,9 @@ type StepAttemptResponse struct {
 
 // StepCompleteRequest defines model for StepCompleteRequest.
 type StepCompleteRequest struct {
+	// CompletionBatch The order of completed steps. Steps that complete at the same time share a completion batch.
+	CompletionBatch *int32 `json:"completion_batch,omitempty"`
+
 	// Key Identifies a step within its run.
 	Key StepKey `json:"key"`
 
@@ -291,7 +294,10 @@ type StepRecord struct {
 
 	// CompletedAt Absent while the step is open. A step is finished exactly when this is set.
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
-	Error       *StepError `json:"error,omitempty"`
+
+	// CompletionBatch The order of completed steps. Steps that share a completion_batch finished at the same time. Break ties within a batch using the step's sequence number to replay deterministically.
+	CompletionBatch *int32     `json:"completion_batch,omitempty"`
+	Error           *StepError `json:"error,omitempty"`
 
 	// Input The step's arguments.
 	Input     *[]byte   `json:"input,omitempty"`
@@ -434,7 +440,9 @@ type WaitTargetResult struct {
 
 // WaitTargetsRequest defines model for WaitTargetsRequest.
 type WaitTargetsRequest struct {
-	Targets []WaitTarget `json:"targets"`
+	// CompletionBatch The order of completed steps. Steps that complete at the same time share a completion batch.
+	CompletionBatch *int32       `json:"completion_batch,omitempty"`
+	Targets         []WaitTarget `json:"targets"`
 }
 
 // WaitTargetsResponse defines model for WaitTargetsResponse.
