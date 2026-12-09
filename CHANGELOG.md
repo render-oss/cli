@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.43.0] - 2026-12-09
+
+### Changed
+
+- `render workflows create` now creates the workflow without opening the form when you pass all required flags (`--name`, `--repo`, `--runtime`, `--build-command`, `--run-command`) or `--confirm`
+- `render workflows create` now prints the new workflow's Dashboard URL
+- `render workflows init` now makes an initial commit on `main` in the new project. If git has no `user.name` or `user.email`, it skips the commit and lists the commands to run
+- `render workflows init` next steps now include commands to push the repo (`gh repo create` if `gh` is installed, otherwise `git remote add` and `git push`), `render login` if you aren't logged in, and `--root-directory` on the printed `render workflows create` command when the project isn't at the repo root
+
 ## [2.42.0] - 2026-12-08
 
 ### Added
