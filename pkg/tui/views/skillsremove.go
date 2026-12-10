@@ -53,6 +53,7 @@ type SkillsRemoveView struct {
 	selectedScope string // "user" or "project"
 	scope         skills.Scope
 	repoRoot      string
+	toolFilter    string
 
 	// State
 	state         *skills.SkillsState
@@ -83,6 +84,12 @@ func NewSkillsRemoveView(scope skills.Scope) *SkillsRemoveView {
 		step:  removeStepLoading,
 		scope: scope,
 	}
+}
+
+// WithToolFilter restricts interactive removal to installed tools matching filter.
+func (v *SkillsRemoveView) WithToolFilter(toolFilter string) *SkillsRemoveView {
+	v.toolFilter = toolFilter
+	return v
 }
 
 func (v *SkillsRemoveView) Init() tea.Cmd {
@@ -207,9 +214,16 @@ func (v *SkillsRemoveView) proceedAfterScopeSelection() (tea.Model, tea.Cmd) {
 
 	v.buildSelectedTools()
 	if len(v.selectedTools) == 0 {
-		return v, func() tea.Msg {
-			return tui.ErrorMsg{Err: fmt.Errorf("no matching tools found")}
+		err := fmt.Errorf("no matching tools found")
+		if v.toolFilter != "" {
+			err = fmt.Errorf("no installed tool matching %q found", v.toolFilter)
 		}
+		return v, func() tea.Msg {
+			return tui.ErrorMsg{Err: err}
+		}
+	}
+	if v.toolFilter != "" {
+		v.addStatus("  %s Using tool filter: %s", iconInfo(), v.toolFilter)
 	}
 
 	v.buildSelectForm()
@@ -365,6 +379,10 @@ func (v *SkillsRemoveView) skillsForScope() []skills.InstalledSkill {
 }
 
 func (v *SkillsRemoveView) buildSelectedTools() {
+	if v.toolFilter != "" {
+		v.selectedTools = skills.FilterTools(v.detectedTools, v.toolFilter)
+		return
+	}
 	v.selectedTools = skills.IntersectToolsByState(v.detectedTools, v.state)
 }
 
