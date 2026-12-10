@@ -24,7 +24,12 @@ var skipWithoutTTY = map[string]string{
 // The TUI stack is only in the context in interactive mode, so a command
 // that pushes a view without checking command.IsInteractive panics under
 // -o, a pipe, CI or an agent. Errors such as a missing argument are fine.
+// Each command runs with no arguments and again with placeholder arguments,
+// so a push that comes after argument checks is also reached.
 func TestEveryCommandRunsWithoutTTY(t *testing.T) {
+	// Placeholder arguments name files such as <event-file>; keep them out
+	// of the repo.
+	t.Chdir(t.TempDir())
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -46,31 +51,58 @@ func TestEveryCommandRunsWithoutTTY(t *testing.T) {
 			if reason, ok := skipWithoutTTY[path]; ok {
 				t.Skip(reason)
 			}
-			var out bytes.Buffer
-			rootCmd.SetOut(&out)
-			rootCmd.SetErr(&out)
-			rootCmd.SetArgs(append(strings.Fields(path)[1:], "-o", "json"))
-
-			done := make(chan string, 1)
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						done <- fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-					}
-				}()
-				_ = rootCmd.ExecuteContext(context.Background())
-				done <- ""
-			}()
-			select {
-			case p := <-done:
-				if p != "" {
-					t.Fatalf("%s -o json panicked: %s", path, p)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatalf("%s -o json did not return", path)
+			cmdArgs := strings.Fields(path)[1:]
+			runWithoutTTY(t, path, cmdArgs)
+			if placeholders := placeholderArgs(c.Use); len(placeholders) > 0 {
+				runWithoutTTY(t, path+" "+strings.Join(placeholders, " "), append(cmdArgs, placeholders...))
 			}
 		})
 	}
+}
+
+func runWithoutTTY(t *testing.T, label string, args []string) {
+	t.Helper()
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&out)
+	rootCmd.SetArgs(append(args, "-o", "json"))
+
+	done := make(chan string, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				done <- fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
+			}
+		}()
+		_ = rootCmd.ExecuteContext(context.Background())
+		done <- ""
+	}()
+	select {
+	case p := <-done:
+		if p != "" {
+			t.Fatalf("%s -o json panicked: %s", label, p)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s -o json did not return", label)
+	}
+}
+
+// placeholderArgs turns the positional arguments in a Use line, such as
+// "cancel <serviceID> [deployID]", into ["serviceID", "deployID"]. Flags and
+// anything after "--" are left out.
+func placeholderArgs(use string) []string {
+	var args []string
+	for _, field := range strings.Fields(use)[1:] {
+		if field == "--" {
+			break
+		}
+		name := strings.Trim(field, "<>[]")
+		if strings.HasPrefix(name, "-") {
+			continue
+		}
+		args = append(args, strings.TrimSuffix(name, "..."))
+	}
+	return args
 }
 
 func runnableCommands(c *cobra.Command) []*cobra.Command {
