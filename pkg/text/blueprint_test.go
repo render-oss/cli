@@ -70,7 +70,7 @@ Environment variables required at approval:
 Review in Dashboard (optional): https://dashboard.render.com/review
 
 Next:
-  /home/user/.render/state/manual-env-vars/exs-example.json lists these environment variables with empty values. Set any values you want, then run "render ea blueprints approve exs-example", which reads this file unless you pass --manual-env-vars-file.
+  /home/user/.render/state/manual-env-vars/exs-example.json lists these environment variables with empty values. Set any values you want, then run "render blueprints approve exs-example", which reads this file unless you pass --manual-env-vars-file.
 `, out)
 }
 
@@ -86,7 +86,7 @@ func TestBlueprintCreateWithoutPlan(t *testing.T) {
 				response: bptypes.CreateBlueprintResponse{
 					PlanningOutcome: bptypes.PlanningOutcomeNoChanges,
 				},
-				want: "\nNo changes: the Blueprint already matches its configuration\n\nNext:\n  Nothing to approve. If this is unexpected, update \"render.yaml\" and push your changes to the remote \"main\" branch, then re-plan with \"render ea blueprints plan exs-example\".\n",
+				want: "\nNo changes: the Blueprint already matches its configuration\n\nNext:\n  Nothing to approve. If this is unexpected, update \"render.yaml\" and push your changes to the remote \"main\" branch, then re-plan with \"render blueprints plan exs-example\".\n",
 			},
 			{
 				name: "unknown planning outcome preserves details without a next step",
@@ -112,7 +112,7 @@ func TestBlueprintCreateWithoutPlan(t *testing.T) {
 						Message:  "invalid plan",
 					}},
 				},
-				want: "\nPlanning failed\n\n  Error: invalid plan\n\nNext:\n  fix the errors above, then run \"render ea blueprints plan exs-example\"\n",
+				want: "\nPlanning failed\n\n  Error: invalid plan\n\nNext:\n  fix the errors above, then run \"render blueprints plan exs-example\"\n",
 			},
 			{
 				name: "planning failed with a saved sync",
@@ -128,7 +128,7 @@ func TestBlueprintCreateWithoutPlan(t *testing.T) {
 						Message:  "invalid plan",
 					}},
 				},
-				want: "Sync: exe-failed\n\nPlanning failed\n\n  Error: invalid plan\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  fix the errors above, then run \"render ea blueprints plan exs-example\"\n",
+				want: "Sync: exe-failed\n\nPlanning failed\n\n  Error: invalid plan\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  fix the errors above, then run \"render blueprints plan exs-example\"\n",
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -164,12 +164,12 @@ func TestBlueprintPlan(t *testing.T) {
 					RawPlan:      new(map[string]interface{}{"actions": []interface{}{"update service"}}),
 				},
 			},
-			want: "Plan\nThese are the changes that will be applied if this sync is approved.\n\n{\n  \"actions\": [\n    \"update service\"\n  ]\n}\n\nSync exe-example\n\nPlanned, waiting for approval\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  render ea blueprints approve exs-example\n",
+			want: "Plan\nThese are the changes that will be applied if this sync is approved.\n\n{\n  \"actions\": [\n    \"update service\"\n  ]\n}\n\nSync exe-example\n\nPlanned, waiting for approval\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  render blueprints approve exs-example\n",
 		},
 		{
 			name:     "no changes",
 			response: bptypes.CreateBlueprintSyncResponse{PlanningOutcome: bptypes.PlanningOutcomeNoChanges},
-			want:     "No changes: the Blueprint already matches its configuration\n\nNext:\n  No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render ea blueprints approve exs-example\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render ea blueprints plan exs-example\".\n",
+			want:     "No changes: the Blueprint already matches its configuration\n\nNext:\n  No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render blueprints approve exs-example\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render blueprints plan exs-example\".\n",
 		},
 		{
 			name: "planning failed without a saved sync",
@@ -180,7 +180,7 @@ func TestBlueprintPlan(t *testing.T) {
 					Message:  "Planning timed out. Re-plan to try again.",
 				}},
 			},
-			want: "Planning failed\n\n  Error: Planning timed out. Re-plan to try again.\n\nNext:\n  fix the errors above, then run \"render ea blueprints plan exs-example\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan.\n",
+			want: "Planning failed\n\n  Error: Planning timed out. Re-plan to try again.\n\nNext:\n  fix the errors above, then run \"render blueprints plan exs-example\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan.\n",
 		},
 		{
 			name:     "unknown planning outcome has no next step",
@@ -222,7 +222,7 @@ func TestBlueprintUpdate(t *testing.T) {
 				PlanningOutcome: new(bptypes.PlanningOutcomePlanned),
 				Sync:            &bptypes.SyncWithPlan{Id: "exe-example", DashboardUrl: "https://dashboard.render.com/review"},
 			},
-			want: header + "Sync: exe-example\n\nPlanned, waiting for approval\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  render ea blueprints approve exs-example\n",
+			want: header + "Sync: exe-example\n\nPlanned, waiting for approval\n\nReview in Dashboard (optional): https://dashboard.render.com/review\n\nNext:\n  render blueprints approve exs-example\n",
 		},
 		{
 			name: "planning failed",
@@ -231,7 +231,7 @@ func TestBlueprintUpdate(t *testing.T) {
 				PlanningOutcome: new(bptypes.PlanningOutcomeFailed),
 				Notices:         []bptypes.BlueprintNotice{{Severity: bptypes.BlueprintNoticeSeverityError, Message: "received response code 409: Wait for sync exe-running to finish, then re-plan."}},
 			},
-			want: header + "\nPlanning failed\n\n  Error: received response code 409: Wait for sync exe-running to finish, then re-plan.\n\nNext:\n  fix the errors above, then run \"render ea blueprints plan exs-example\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan.\n",
+			want: header + "\nPlanning failed\n\n  Error: received response code 409: Wait for sync exe-running to finish, then re-plan.\n\nNext:\n  fix the errors above, then run \"render blueprints plan exs-example\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan.\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

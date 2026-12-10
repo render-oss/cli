@@ -14,7 +14,7 @@ import (
 func newBlueprintUpdateCmd(deps *dependencies.Dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "update <blueprintId>",
-		Short:        "Update a Blueprint's settings",
+		Short:        "Update a Blueprint's settings (public alpha)",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		Long: `Update a Blueprint's name, branch, Blueprint file path, or automatic sync
@@ -24,24 +24,24 @@ Pass a Blueprint ID (exs-...), not a sync ID. The branch must contain a
 Blueprint file at the configured path.
 
 Changing --branch or --path also plans a sync from the new Blueprint file, as
-"render ea blueprints plan" does. Approve it with "render ea blueprints approve".
+"render blueprints plan" does. Approve it with "render blueprints approve".
 Changing only --name or --auto-sync does not plan a sync. If the update succeeds
 but planning fails, the update still stands; fix the errors and run
-"render ea blueprints plan".
+"render blueprints plan".
 
-Like "render ea blueprints plan", a successful plan that needs manual values
+Like "render blueprints plan", a successful plan that needs manual values
 writes a file for manually-supplied environment variables at
 ` + blueprint.ManualEnvVarsFileHelpPath + `. A newly planned sync replaces
 any earlier file for the Blueprint, or removes it if the new plan needs no
 manual values.`,
 		Example: `  # Read the Blueprint file from a different branch and plan a sync from it
-  render ea blueprints update exs-d0k8jv3e4t2s73a1b2c0 --branch release
+  render blueprints update exs-d0k8jv3e4t2s73a1b2c0 --branch release
 
   # Read the Blueprint file from a different file path on the remote repository (relative to the repository root)
-  render ea blueprints update exs-d0k8jv3e4t2s73a1b2c0 --path infra/render.yaml
+  render blueprints update exs-d0k8jv3e4t2s73a1b2c0 --path infra/render.yaml
 
   # Disable automatic syncs
-  render ea blueprints update exs-d0k8jv3e4t2s73a1b2c0 --auto-sync=false`,
+  render blueprints update exs-d0k8jv3e4t2s73a1b2c0 --auto-sync=false`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command.DefaultFormatNonInteractive(cmd)
 			var input blueprint.UpdateInput

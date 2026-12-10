@@ -61,7 +61,7 @@ type PlanOutMeta struct {
 // written. Callers handle file preparation errors before constructing output.
 func NewCreateOut(result *bptypes.CreateBlueprintResponse, manualEnvVarsPath string) CreateOut {
 	bp := result.Blueprint
-	noChangesNext := fmt.Sprintf("Nothing to approve. If this is unexpected, update %q and push your changes to the remote %q branch, then re-plan with \"render ea blueprints plan %s\".", bp.Path, bp.Branch, bp.Id)
+	noChangesNext := fmt.Sprintf("Nothing to approve. If this is unexpected, update %q and push your changes to the remote %q branch, then re-plan with \"render blueprints plan %s\".", bp.Path, bp.Branch, bp.Id)
 	return CreateOut{
 		Data: result,
 		Meta: CreateOutMeta{Next: planningNext(bp.Id, result.PlanningOutcome, manualEnvVarsPath, noChangesNext)},
@@ -111,7 +111,7 @@ func NewUpdateOut(result *UpdateResult, manualEnvVarsPath string) UpdateOut {
 // finds no changes. A plan with no changes is not saved, so an older planned
 // sync can still be the newest one, and approve would apply it.
 func replanNoChangesNext(blueprintID string) string {
-	return fmt.Sprintf("No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render ea blueprints approve %s\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render ea blueprints plan %s\".", blueprintID, blueprintID)
+	return fmt.Sprintf("No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render blueprints approve %s\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render blueprints plan %s\".", blueprintID, blueprintID)
 }
 
 // planningNext returns the next step after planning a sync, or nil for an
@@ -121,14 +121,14 @@ func planningNext(blueprintID string, outcome bptypes.PlanningOutcome, manualEnv
 	//exhaustive:enforce
 	switch outcome {
 	case bptypes.PlanningOutcomePlanned:
-		next = fmt.Sprintf("render ea blueprints approve %s", blueprintID)
+		next = fmt.Sprintf("render blueprints approve %s", blueprintID)
 		if manualEnvVarsPath != "" {
 			next = fmt.Sprintf("%s lists these environment variables with empty values. Set any values you want, then run \"%s\", which reads this file unless you pass --manual-env-vars-file.", manualEnvVarsPath, next)
 		}
 	case bptypes.PlanningOutcomeNoChanges:
 		next = noChangesNext
 	case bptypes.PlanningOutcomeFailed:
-		next = fmt.Sprintf("fix the errors above, then run \"render ea blueprints plan %s\"", blueprintID)
+		next = fmt.Sprintf("fix the errors above, then run \"render blueprints plan %s\"", blueprintID)
 	default:
 		return nil
 	}

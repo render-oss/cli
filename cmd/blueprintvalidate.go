@@ -52,10 +52,6 @@ Validates:
 	return cmd
 }
 
-func init() {
-	blueprintsCmd.AddCommand(newBlueprintValidateCmd())
-}
-
 func runBlueprintValidate(ctx context.Context, cmd *cobra.Command, args []string) error {
 	output := command.GetFormatFromContext(ctx)
 

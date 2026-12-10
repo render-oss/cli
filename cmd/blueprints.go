@@ -7,23 +7,28 @@ import (
 	"github.com/render-oss/cli/pkg/command"
 )
 
-var blueprintsCmd = &cobra.Command{
-	Use:     "blueprints",
-	Short:   "Manage Blueprints, which define your infrastructure as code",
-	Long:    `Manage Blueprint files (render.yaml) including validation.`,
-	GroupID: GroupManagement.ID,
-	Example: `  # Validate a blueprint file
+func newBlueprintsCmd(children ...*cobra.Command) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "blueprints",
+		Short:   "Manage Blueprints, which define your infrastructure as code",
+		Long:    `Manage Blueprint files (render.yaml) including validation.`,
+		GroupID: GroupManagement.ID,
+		Example: `  # Validate a blueprint file
   render blueprints validate ./render.yaml`,
-}
-
-func init() {
-	rootCmd.AddCommand(blueprintsCmd)
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+	cmd.AddCommand(children...)
+	return cmd
 }
 
 func newEarlyAccessBlueprintsCmd(children ...*cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "blueprints",
-		Short: "Manage Blueprints",
+		Hidden: true,
+		Use:    "blueprints",
+		Short:  "Manage Blueprints",
 		Long: `Manage your Render infrastructure as code with Blueprints.
 
 A Blueprint defines services, databases, and environment groups in a YAML file

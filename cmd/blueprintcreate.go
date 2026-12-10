@@ -16,7 +16,7 @@ import (
 func newBlueprintCreateCmd(deps *dependencies.Dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "create",
-		Short:        "Create a Blueprint and plan its first sync",
+		Short:        "Create a Blueprint and plan its first sync (public alpha)",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		Long: `Create a Blueprint from a remote repository and plan its first sync in the active workspace.
@@ -46,19 +46,19 @@ are replaced. Set RENDER_CLI_CONFIG_DIR to use a different config directory.
 
 Output defaults to text. Use --output json or yaml for structured responses.`,
 		Example: `  # Use the local remote named "origin" and the current branch
-  render ea blueprints create
+  render blueprints create
 
   # Use a remote repository and its default branch
-  render ea blueprints create --repo https://github.com/acme/my-app
+  render blueprints create --repo https://github.com/acme/my-app
 
   # Set the branch and repository-relative Blueprint path
-  render ea blueprints create --repo https://github.com/acme/my-app --branch release --path infra/render.yaml
+  render blueprints create --repo https://github.com/acme/my-app --branch release --path infra/render.yaml
 
   # Explicitly adopt matching resources and disable future automatic syncs
-  render ea blueprints create --repo https://github.com/acme/my-app --existing-resources adopt --auto-sync=false
+  render blueprints create --repo https://github.com/acme/my-app --existing-resources adopt --auto-sync=false
 
   # Output the Blueprint and planning result as JSON
-  render ea blueprints create --repo https://github.com/acme/my-app --output json`,
+  render blueprints create --repo https://github.com/acme/my-app --output json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command.DefaultFormatNonInteractive(cmd)
 			var input blueprint.CreateInput

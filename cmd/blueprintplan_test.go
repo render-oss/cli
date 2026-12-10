@@ -20,7 +20,7 @@ import (
 func TestBlueprintPlanTextOutput(t *testing.T) {
 	server, _ := newBlueprintFixture(t)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "text"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "text"})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	require.Empty(t, output.Stderr)
@@ -29,7 +29,7 @@ func TestBlueprintPlanTextOutput(t *testing.T) {
 		"Planned, waiting for approval",
 		"Review in Dashboard",
 		"Next:",
-		"render ea blueprints approve "+testBlueprintID,
+		"render blueprints approve "+testBlueprintID,
 	)
 	require.Len(t, server.Requests, 1)
 	require.Equal(t, "/blueprints/"+testBlueprintID+"/syncs", server.Requests[0].URI)
@@ -50,7 +50,7 @@ func TestBlueprintPlanPlanningOutcomes(t *testing.T) {
 				Sync: &bptypes.SyncWithPlan{Id: testids.SyncID("planned"), State: bptypes.SyncStateCreated},
 			},
 			wantExitCode: 0,
-			wantNext:     new("render ea blueprints approve " + testBlueprintID),
+			wantNext:     new("render blueprints approve " + testBlueprintID),
 		},
 		{
 			name: "no changes",
@@ -58,7 +58,7 @@ func TestBlueprintPlanPlanningOutcomes(t *testing.T) {
 				PlanningOutcome: bptypes.PlanningOutcomeNoChanges, Notices: []bptypes.BlueprintNotice{},
 			},
 			wantExitCode: 0,
-			wantNext:     new("No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render ea blueprints approve " + testBlueprintID + "\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render ea blueprints plan " + testBlueprintID + "\"."),
+			wantNext:     new("No changes to approve. No further action is needed for this result. If you previously planned changes that are still waiting for approval, running \"render blueprints approve " + testBlueprintID + "\" now will approve that earlier plan. If you expected changes from this run, push your Blueprint file changes to the Blueprint's branch, then re-plan with \"render blueprints plan " + testBlueprintID + "\"."),
 		},
 		{
 			name: "unknown",
@@ -74,7 +74,7 @@ func TestBlueprintPlanPlanningOutcomes(t *testing.T) {
 				PlanningOutcome: bptypes.PlanningOutcomeFailed, Notices: errorNotices,
 			},
 			wantExitCode: 1,
-			wantNext:     new("fix the errors above, then run \"render ea blueprints plan " + testBlueprintID + "\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan."),
+			wantNext:     new("fix the errors above, then run \"render blueprints plan " + testBlueprintID + "\". Do not approve until re-planning succeeds. If you previously planned changes that are still waiting for approval, approving now could apply that earlier plan."),
 		},
 		{
 			name: "failed with a saved sync",
@@ -83,14 +83,14 @@ func TestBlueprintPlanPlanningOutcomes(t *testing.T) {
 				Sync: &bptypes.SyncWithPlan{Id: testids.SyncID("failed"), State: bptypes.SyncStateError},
 			},
 			wantExitCode: 1,
-			wantNext:     new("fix the errors above, then run \"render ea blueprints plan " + testBlueprintID + "\""),
+			wantNext:     new("fix the errors above, then run \"render blueprints plan " + testBlueprintID + "\""),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, manualEnvVarsFile := newBlueprintFixture(t)
 			server.Blueprints.RespondWithBodyForPlan(tc.response)
 
-			result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "json"})
+			result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "json"})
 
 			require.Equal(t, tc.wantExitCode, result.ExitCode)
 			require.Empty(t, output.Stderr)
@@ -107,7 +107,7 @@ func TestBlueprintPlanHTTPError(t *testing.T) {
 	server, _ := newBlueprintFixture(t)
 	server.Blueprints.RespondWithErrorForPlan(http.StatusConflict, "wait for the running sync to finish, then re-plan")
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "json"})
 
 	require.Equal(t, 1, result.ExitCode)
 	require.Empty(t, output.Stdout)
@@ -129,7 +129,7 @@ func TestBlueprintPlanManualEnvVars(t *testing.T) {
 		server, manualEnvVarsFile := newBlueprintFixture(t)
 		server.Blueprints.RespondWithBodyForPlan(newSyncResponseWithRequiredManualEnvVars())
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "json"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "json"})
 
 		require.Equal(t, 0, result.ExitCode, output.Stderr)
 		require.Empty(t, output.Stderr)
@@ -139,7 +139,7 @@ func TestBlueprintPlanManualEnvVars(t *testing.T) {
 		require.NotNil(t, out.Meta.Next)
 		testassert.ContainsInOrder(t, *out.Meta.Next,
 			manualEnvVarsFile+" lists these environment variables with empty values.",
-			"then run \"render ea blueprints approve "+testBlueprintID+"\"",
+			"then run \"render blueprints approve "+testBlueprintID+"\"",
 		)
 	})
 
@@ -152,7 +152,7 @@ func TestBlueprintPlanManualEnvVars(t *testing.T) {
 		stateDir := filepath.Dir(filepath.Dir(manualEnvVarsFile))
 		require.NoError(t, os.WriteFile(stateDir, nil, 0o600))
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "json"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "json"})
 
 		require.Equal(t, 1, result.ExitCode)
 		require.Contains(t, output.Stderr, "write manual environment variables file")
@@ -212,7 +212,7 @@ func TestBlueprintPlanManualEnvVars(t *testing.T) {
 				server.Blueprints.RespondWithBodyForPlan(tc.response)
 				require.NoError(t, files.Write(manualEnvVarsFile, []byte(earlier)))
 
-				result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", testBlueprintID, "--output", "json"})
+				result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", testBlueprintID, "--output", "json"})
 
 				require.Equal(t, tc.wantExitCode, result.ExitCode)
 				require.Empty(t, output.Stderr)
@@ -231,7 +231,7 @@ func TestBlueprintPlanManualEnvVars(t *testing.T) {
 func TestBlueprintPlanHelp(t *testing.T) {
 	server := renderapi.NewServer(t)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "plan", "--help"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "plan", "--help"})
 
 	require.Equal(t, 0, result.ExitCode)
 
@@ -266,7 +266,7 @@ func TestBlueprintPlanInputValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := renderapi.NewServer(t)
-			args := append([]string{"ea", "blueprints", "plan", "--output", "json"}, tc.args...)
+			args := append([]string{"blueprints", "plan", "--output", "json"}, tc.args...)
 
 			result, output := executeBlueprintCommand(t, server, args)
 

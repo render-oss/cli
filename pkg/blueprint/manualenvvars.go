@@ -68,7 +68,7 @@ func PrepareManualEnvVarsFile(blueprintID string, outcome bptypes.PlanningOutcom
 func ReplaceManualEnvVarsFile(blueprintID string, outcome bptypes.PlanningOutcome, sync *bptypes.SyncWithPlan) (string, error) {
 	if outcome == bptypes.PlanningOutcomePlanned {
 		if err := removeManualEnvVarsFile(blueprintID); err != nil {
-			return "", fmt.Errorf("%w. Delete the earlier manual environment variables file before running \"render ea blueprints approve\", or approve will send its outdated values", err)
+			return "", fmt.Errorf("%w. Delete the earlier manual environment variables file before running \"render blueprints approve\", or approve will send its outdated values", err)
 		}
 	}
 	return PrepareManualEnvVarsFile(blueprintID, outcome, sync)

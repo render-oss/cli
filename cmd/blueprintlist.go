@@ -13,13 +13,13 @@ import (
 func newBlueprintListCmd(deps *dependencies.Dependencies) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List Blueprints in the active workspace",
+		Short: "List Blueprints in the active workspace (public alpha)",
 		Long:  "List Blueprints in the active workspace. A Blueprint appears in this list after its first sync is approved.",
 		Example: `  # List Blueprints in the active workspace
-  render ea blueprints list
+  render blueprints list
 
   # Output as JSON
-  render ea blueprints list --output json`,
+  render blueprints list --output json`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

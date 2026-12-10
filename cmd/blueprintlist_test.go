@@ -25,16 +25,26 @@ func TestBlueprintList(t *testing.T) {
 	t.Run("empty workspace prints an empty JSON list", func(t *testing.T) {
 		server := newServer(t)
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "list", "-o", "json"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "list", "-o", "json"})
 		require.Zero(t, result.ExitCode, output.Stderr)
 		require.JSONEq(t, `{"data": []}`, output.Stdout)
+	})
+
+	t.Run("ea blueprints list prints the Blueprint ID", func(t *testing.T) {
+		server := newServer(t)
+		bp := server.Blueprints.Add(renderapi.NewBlueprint(bptypes.Blueprint{OwnerId: workspace, Status: bptypes.StatusInSync}))
+
+		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "list", "-o", "text"})
+		require.Zero(t, result.ExitCode, output.Stderr)
+		require.Contains(t, output.Stdout, bp.Id)
+		require.Empty(t, output.Stderr)
 	})
 
 	t.Run("requires an active workspace before listing", func(t *testing.T) {
 		t.Setenv("RENDER_WORKSPACE", "")
 		server := renderapi.NewServer(t)
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "list", "-o", "json"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "list", "-o", "json"})
 		require.Equal(t, 1, result.ExitCode)
 		require.Contains(t, output.Stderr, "render workspace set")
 		require.Empty(t, output.Stdout)
@@ -51,7 +61,7 @@ func TestBlueprintList(t *testing.T) {
 			want = append(want, *bp)
 		}
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "list", "-o", "json"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "list", "-o", "json"})
 		require.Zero(t, result.ExitCode, output.Stderr)
 		var out struct {
 			Data []bptypes.Blueprint `json:"data"`
@@ -69,7 +79,7 @@ func TestBlueprintList(t *testing.T) {
 			Branch: "release", Status: bptypes.StatusInSync, AutoSync: true,
 		}))
 
-		result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "list", "-o", "text"})
+		result, output := executeBlueprintCommand(t, server, []string{"blueprints", "list", "-o", "text"})
 		require.Zero(t, result.ExitCode, output.Stderr)
 		require.Contains(t, output.Stdout, bp.Id)
 		require.Contains(t, output.Stdout, bp.Name)

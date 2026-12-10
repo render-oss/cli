@@ -35,7 +35,7 @@ func requireNoSecret(t *testing.T, output CommandResult) {
 func TestBlueprintApproveTextOutput(t *testing.T) {
 	server, _ := newBlueprintFixture(t)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	testassert.ContainsInOrder(t, output.Stdout, "Approved", "Next:")
@@ -55,7 +55,7 @@ func TestBlueprintApproveJSONOutput(t *testing.T) {
 	}
 	server.Blueprints.RespondWithBodyForApprove(sync)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID, "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID, "--output", "json"})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	var out blueprint.ApproveOut
@@ -109,7 +109,7 @@ func TestBlueprintApproveManualEnvVarsAreSentInRequestCorrectly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, defaultFile := newBlueprintFixture(t)
-			args := []string{"ea", "blueprints", "approve", testBlueprintID}
+			args := []string{"blueprints", "approve", testBlueprintID}
 			if tc.defaultFileContents != "" {
 				require.NoError(t, files.Write(defaultFile, []byte(tc.defaultFileContents)))
 			}
@@ -147,7 +147,7 @@ func TestBlueprintApproveExpandsTildeInManualEnvVarsFile(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	require.NoError(t, files.Write(filepath.Join(home, "values.json"), []byte(approveManualEnvVarsJSON)))
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID, "--manual-env-vars-file", "~/values.json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID, "--manual-env-vars-file", "~/values.json"})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	require.Len(t, server.Requests, 1)
@@ -160,7 +160,7 @@ func TestBlueprintApproveDoesNotDeleteManualEnvVarFileAfterHTTPError(t *testing.
 	message := "Missing values for 1 sync: false environment variables: worker/app-worker STRIPE_SECRET. Nothing was approved."
 	server.Blueprints.RespondWithErrorForApprove(http.StatusBadRequest, message)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID, "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID, "--output", "json"})
 
 	require.Equal(t, 1, result.ExitCode, output.Stderr)
 	require.Empty(t, output.Stdout)
@@ -215,7 +215,7 @@ func TestBlueprintApproveRejectsMalformedManualEnvVars(t *testing.T) {
 			server, _ := newBlueprintFixture(t)
 
 			result, output := executeBlueprintCommand(t, server,
-				[]string{"ea", "blueprints", "approve", testBlueprintID, "--manual-env-vars-file", "-"}, withStdin(tc.input))
+				[]string{"blueprints", "approve", testBlueprintID, "--manual-env-vars-file", "-"}, withStdin(tc.input))
 
 			require.Equal(t, 1, result.ExitCode, output.Stderr)
 			require.Contains(t, output.Stderr, tc.wantErr)
@@ -230,7 +230,7 @@ func TestBlueprintApproveReportsMissingExplicitManualEnvVarFile(t *testing.T) {
 	server, _ := newBlueprintFixture(t)
 	missing := filepath.Join(t.TempDir(), "missing.json")
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID, "--manual-env-vars-file", missing})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID, "--manual-env-vars-file", missing})
 
 	require.Equal(t, 1, result.ExitCode, output.Stderr)
 	require.Contains(t, output.Stderr, missing)
@@ -242,7 +242,7 @@ func TestBlueprintApproveReportsMalformedExplicitManualEnvVarFile(t *testing.T) 
 	explicit := filepath.Join(t.TempDir(), "values.json")
 	require.NoError(t, files.Write(explicit, []byte("API_KEY="+approveSecret+"\n")))
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID, "--manual-env-vars-file", explicit})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID, "--manual-env-vars-file", explicit})
 
 	require.Equal(t, 1, result.ExitCode, output.Stderr)
 	testassert.ContainsInOrder(t, output.Stderr, explicit, "line 1, column 1: invalid JSON")
@@ -261,7 +261,7 @@ func TestBlueprintApproveWarnsWhenDefaultFileCannotBeDeleted(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", testBlueprintID})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", testBlueprintID})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	require.Contains(t, output.Stdout, "Approved")
@@ -273,7 +273,7 @@ func TestBlueprintApproveWarnsWhenDefaultFileCannotBeDeleted(t *testing.T) {
 func TestBlueprintApproveHelp(t *testing.T) {
 	server := renderapi.NewServer(t)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "approve", "--help"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "approve", "--help"})
 
 	require.Equal(t, 0, result.ExitCode)
 

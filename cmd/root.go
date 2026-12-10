@@ -231,7 +231,15 @@ func setupSandboxGroupsCommands(parent *cobra.Command, deps *dependencies.Depend
 	))
 }
 
-func setupBlueprintCommands(earlyAccess *cobra.Command, deps *dependencies.Dependencies) {
+func setupBlueprintCommands(root, earlyAccess *cobra.Command, deps *dependencies.Dependencies) {
+	root.AddCommand(newBlueprintsCmd(
+		newBlueprintValidateCmd(),
+		newBlueprintListCmd(deps),
+		newBlueprintCreateCmd(deps),
+		newBlueprintUpdateCmd(deps),
+		newBlueprintPlanCmd(deps),
+		newBlueprintApproveCmd(deps),
+	))
 	earlyAccess.AddCommand(newEarlyAccessBlueprintsCmd(newBlueprintListCmd(deps), newBlueprintCreateCmd(deps), newBlueprintUpdateCmd(deps), newBlueprintApproveCmd(deps), newBlueprintPlanCmd(deps)))
 }
 
@@ -278,7 +286,7 @@ func setupCommands() (*dependencies.Dependencies, error) {
 	setupPGCommands(rootCmd, deps)
 	setupSandboxCommands(rootCmd, deps)
 	setupSandboxGroupsCommands(rootCmd, deps)
-	setupBlueprintCommands(EarlyAccessCmd, deps)
+	setupBlueprintCommands(rootCmd, EarlyAccessCmd, deps)
 	setupSharedFilesystemsCommands(rootCmd, deps)
 	setupRootCmdPersistentRun(rootCmd, deps)
 

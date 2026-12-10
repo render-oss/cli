@@ -15,7 +15,7 @@ import (
 func newBlueprintPlanCmd(deps *dependencies.Dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "plan <blueprintId>",
-		Short:        "Plan a sync of a Blueprint",
+		Short:        "Plan a sync of a Blueprint (public alpha)",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		Long: `Plan changes from the latest Blueprint file on the Blueprint's branch without
@@ -24,7 +24,7 @@ push local changes first if you want them to be considered in planning.
 
 Pass a Blueprint ID (exs-...), not a sync ID. Planning does not apply changes,
 even when auto-sync is enabled for the Blueprint. Approve the planned sync with
-"render ea blueprints approve". A planned sync that is not approved within 24
+"render blueprints approve". A planned sync that is not approved within 24
 hours is deleted. If no changes are needed, no sync is created.
 
 Some plans need manually-supplied environment variables (env vars with
@@ -36,10 +36,10 @@ any earlier manual env var file for the Blueprint is replaced, or removed if the
 new plan needs no manual values. Set RENDER_CLI_CONFIG_DIR to use a different
 config directory.`,
 		Example: `  # Plan a sync from the latest pushed Blueprint file
-  render ea blueprints plan exs-d0k8jv3e4t2s73a1b2c0
+  render blueprints plan exs-d0k8jv3e4t2s73a1b2c0
 
   # Output the planning result as JSON
-  render ea blueprints plan exs-d0k8jv3e4t2s73a1b2c0 --output json`,
+  render blueprints plan exs-d0k8jv3e4t2s73a1b2c0 --output json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command.DefaultFormatNonInteractive(cmd)
 			var input blueprint.PlanInput

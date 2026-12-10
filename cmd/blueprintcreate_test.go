@@ -51,7 +51,7 @@ func executeBlueprintCommand(t *testing.T, server *renderapi.Server, args []stri
 	root := newRootCmd()
 	ea := newEarlyAccessCmd()
 	root.AddCommand(ea)
-	setupBlueprintCommands(ea, deps)
+	setupBlueprintCommands(root, ea, deps)
 	setupRootCmdPersistentRun(root, deps)
 	var stdout, stderr bytes.Buffer
 	root.SetOut(&stdout)
@@ -87,11 +87,11 @@ func newBlueprintCreateServer(t *testing.T) *renderapi.Server {
 
 func TestBlueprintCreateText(t *testing.T) {
 	server := newBlueprintCreateServer(t)
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "text"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "text"})
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	require.Contains(t, output.Stdout, "Blueprint my-app")
 	require.Contains(t, output.Stdout, "Planned, waiting for approval")
-	require.Contains(t, output.Stdout, "render ea blueprints approve")
+	require.Contains(t, output.Stdout, "render blueprints approve")
 	require.Empty(t, output.Stderr)
 }
 
@@ -144,7 +144,7 @@ func TestBlueprintCreatePlanningOutcomes(t *testing.T) {
 				server := newBlueprintCreateServer(t)
 				server.Blueprints.RespondWithBodyForCreate(tc.response)
 
-				result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
+				result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
 				require.Equal(t, tc.wantExitCode, result.ExitCode)
 				require.Empty(t, output.Stderr)
 				var out blueprint.CreateOut
@@ -158,7 +158,7 @@ func TestBlueprintCreatePlanningOutcomes(t *testing.T) {
 func TestBlueprintCreateHTTPError(t *testing.T) {
 	server := newBlueprintCreateServer(t)
 	server.Blueprints.RespondWithErrorForCreate(http.StatusConflict, "repository is not connected")
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
 	require.Equal(t, 1, result.ExitCode)
 	require.Empty(t, output.Stdout)
 	require.Contains(t, output.Stderr, "repository is not connected")
@@ -167,7 +167,7 @@ func TestBlueprintCreateHTTPError(t *testing.T) {
 func TestBlueprintCreateRequiresWorkspace(t *testing.T) {
 	server := renderapi.NewServer(t)
 	t.Setenv("RENDER_WORKSPACE", "")
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/my-app", "--output", "json"})
 	require.Equal(t, 1, result.ExitCode)
 	require.Empty(t, output.Stdout)
 	require.Contains(t, output.Stderr, "render workspace set")
@@ -176,7 +176,7 @@ func TestBlueprintCreateRequiresWorkspace(t *testing.T) {
 
 func TestBlueprintCreateHelp(t *testing.T) {
 	server := renderapi.NewServer(t)
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--help"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--help"})
 	require.Equal(t, 0, result.ExitCode)
 	require.Empty(t, server.Requests)
 
@@ -200,7 +200,7 @@ func TestBlueprintCreateHelp(t *testing.T) {
 func TestBlueprintCreateRequiresRepositoryOutsideAGitRepo(t *testing.T) {
 	t.Chdir(t.TempDir())
 	server := newBlueprintCreateServer(t)
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--output", "json"})
 	require.Equal(t, 1, result.ExitCode)
 	require.Empty(t, output.Stdout)
 	require.Contains(t, output.Stderr, "cannot determine the repository from the local checkout; provide --repo")
@@ -216,7 +216,7 @@ func TestBlueprintCreateReportsGitConfigError(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	t.Chdir(dir)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--output", "json"})
 
 	require.Equal(t, 1, result.ExitCode)
 	require.Empty(t, output.Stdout)
@@ -339,7 +339,7 @@ func TestBlueprintCreateGitDefaults(t *testing.T) {
 	require.NoError(t, os.MkdirAll(subdir, 0o755))
 	t.Chdir(subdir)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--path", "infra/render.yaml", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--path", "infra/render.yaml", "--output", "json"})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 
@@ -369,7 +369,7 @@ func TestBlueprintCreateWritesManualEnvVarsFile(t *testing.T) {
 	response := createResponseWithRequiredManualEnvVars()
 	server.Blueprints.RespondWithBodyForCreate(response)
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/app", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/app", "--output", "json"})
 
 	require.Equal(t, 0, result.ExitCode, output.Stderr)
 	require.Empty(t, output.Stderr)
@@ -382,7 +382,7 @@ func TestBlueprintCreateWritesManualEnvVarsFile(t *testing.T) {
 	require.Equal(t, &response, out.Data)
 	testassert.ContainsInOrder(t, *out.Meta.Next,
 		filename+" lists these environment variables with empty values.",
-		"then run \"render ea blueprints approve "+response.Blueprint.Id+"\"",
+		"then run \"render blueprints approve "+response.Blueprint.Id+"\"",
 	)
 }
 
@@ -396,7 +396,7 @@ func TestBlueprintCreatePrintsBlueprintWhenPreparingManualEnvVarsFileFails(t *te
 	// state/manual-env-vars fails after the Blueprint is created.
 	require.NoError(t, os.WriteFile(filepath.Join(configDir, "state"), nil, 0o600))
 
-	result, output := executeBlueprintCommand(t, server, []string{"ea", "blueprints", "create", "--repo", "https://github.com/acme/app", "--output", "json"})
+	result, output := executeBlueprintCommand(t, server, []string{"blueprints", "create", "--repo", "https://github.com/acme/app", "--output", "json"})
 
 	require.Equal(t, 1, result.ExitCode)
 	require.Contains(t, output.Stderr, "write manual environment variables file")

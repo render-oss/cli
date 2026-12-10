@@ -17,7 +17,7 @@ import (
 func newBlueprintApproveCmd(deps *dependencies.Dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "approve <blueprintId>",
-		Short:        "Approve a Blueprint's newest sync",
+		Short:        "Approve a Blueprint's newest sync (public alpha)",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		Long: `Approve the Blueprint's newest sync to start applying its planned changes.
@@ -29,7 +29,7 @@ pending or running, the command returns it unchanged.
 Some plans need manually-supplied environment variables (env vars with
 sync: false in the Blueprint file). The Blueprint file does not contain their
 values, so you supply them when you approve. When a plan needs them,
-"render ea blueprints create" and "render ea blueprints plan" write a file listing
+"render blueprints create" and "render blueprints plan" write a file listing
 each one with an empty value to
 ` + blueprint.ManualEnvVarsFileHelpPath + `. Fill in the values, then
 approve. Values are sent as written, so any value you leave as an empty string
@@ -43,10 +43,10 @@ which lets you pipe values in without writing them to disk. A file passed with
 with serviceType, serviceName, key, and value, not .env format. Set
 RENDER_CLI_CONFIG_DIR to use a different config directory.`,
 		Example: `  # Approve the newest sync, reading values from the file create or plan wrote, if any
-  render ea blueprints approve exs-d0k8jv3e4t2s73a1b2c0
+  render blueprints approve exs-d0k8jv3e4t2s73a1b2c0
 
   # Read values from a different file
-  render ea blueprints approve exs-d0k8jv3e4t2s73a1b2c0 --manual-env-vars-file prod-env-vars.json`,
+  render blueprints approve exs-d0k8jv3e4t2s73a1b2c0 --manual-env-vars-file prod-env-vars.json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			command.DefaultFormatNonInteractive(cmd)
 			var input blueprint.ApproveInput
