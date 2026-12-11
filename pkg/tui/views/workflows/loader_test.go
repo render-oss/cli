@@ -613,3 +613,32 @@ func TestWaitForVersion(t *testing.T) {
 		require.ErrorContains(t, err, "timed out")
 	})
 }
+
+func TestLoadTasksForCLIStopsAfterOneLocalRequest(t *testing.T) {
+	task := &wfclient.Task{Id: "tsk-local"}
+	calls := 0
+	loader := &WorkflowLoader{taskRepo: &mockTaskRepo{
+		listTasksFn: func(_ context.Context, params *client.ListTasksParams) (client.Cursor, []*wfclient.Task, error) {
+			calls++
+			require.Nil(t, params.Cursor)
+			return "tsk-local", []*wfclient.Task{task}, nil
+		},
+	}}
+
+	result, err := loader.LoadTasksForCLI(context.Background(), TaskListInput{Local: true})
+	require.NoError(t, err)
+	require.Equal(t, []*wfclient.Task{task}, result)
+	require.Equal(t, 1, calls)
+}
+
+func TestLoadTasksForCLIRejectsRepeatedCursor(t *testing.T) {
+	loader := &WorkflowLoader{taskRepo: &mockTaskRepo{
+		listTasksFn: func(_ context.Context, _ *client.ListTasksParams) (client.Cursor, []*wfclient.Task, error) {
+			return "same-cursor", []*wfclient.Task{{Id: "tsk-first"}}, nil
+		},
+	}}
+
+	result, err := loader.LoadTasksForCLI(context.Background(), TaskListInput{AllVersions: true})
+	require.EqualError(t, err, "task listing did not advance its pagination cursor")
+	require.Nil(t, result)
+}
