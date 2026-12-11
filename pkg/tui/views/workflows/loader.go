@@ -316,6 +316,34 @@ func (w *WorkflowLoader) LoadTaskList(ctx context.Context, input TaskListInput, 
 	return w.taskRepo.ListTasks(ctx, params)
 }
 
+// LoadTasksForCLI collects all pages for non-interactive task output. The
+// compact interactive task picker continues to use LoadAllTasks, and the local
+// dev server already returns every task without applying a cursor.
+func (w *WorkflowLoader) LoadTasksForCLI(ctx context.Context, input TaskListInput) ([]*wfclient.Task, error) {
+	params, ok, err := w.taskListParams(ctx, input)
+	if err != nil || !ok {
+		return nil, err
+	}
+
+	var result []*wfclient.Task
+	seen := make(map[client.Cursor]struct{})
+	for {
+		nextCursor, page, err := w.taskRepo.ListTasks(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, page...)
+		if input.Local || nextCursor == "" || len(page) == 0 {
+			return result, nil
+		}
+		if _, repeated := seen[nextCursor]; repeated {
+			return nil, errors.New("task listing did not advance its pagination cursor")
+		}
+		seen[nextCursor] = struct{}{}
+		params.Cursor = &nextCursor
+	}
+}
+
 // taskListParams builds the task filter for input. Unless input names a
 // version or asks for all versions, it filters to each workflow's default
 // version. ok is false when no workflow has a default version, so there are no
