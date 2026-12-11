@@ -11,7 +11,7 @@ Documentation is hosted at https://render.com/docs/cli.
 
 ## Contributing
 
-To create a new command, use the `cmd/template.go` template file as a starting point. Reference the [CLI Style Guide](docs/STYLE.md) to learn more about command naming, flags, arguments, and help text conventions.
+To create a new command, use [`cmd/template.go`](cmd/template.go), which documents command naming, arguments, help text, and flags.
 
 ### Dev setup
 
@@ -23,7 +23,7 @@ We use [prek](https://prek.j178.dev/) to run precommit-compatible checks locally
 Run the shell test suite with `bashunit_tests/run.sh`. The runner downloads the
 pinned BashUnit release on first use.
 
-Read [AGENTS.md](AGENTS.md) for common dev commands. It's written for humans too!
+Common development checks are defined in [`prek.toml`](prek.toml) and the [Go Tests workflow](.github/workflows/go-test.yaml).
 
 ### Regenerate workflow callback bindings
 
