@@ -111,6 +111,9 @@ func ListTaskRuns(s *store.TaskStore, taskNameOrID string) []*client.TaskRunWith
 
 func GetTaskRun(store *store.TaskStore, taskRunID string) *workflowclient.TaskRunDetails {
 	taskRun := store.GetTaskRun(taskRunID)
+	if taskRun == nil {
+		return nil
+	}
 
 	return mapTaskRunDetails(store, taskRun)
 }
