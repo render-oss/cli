@@ -18,22 +18,22 @@ import (
 )
 
 type SandboxCreateInput struct {
-	Name             string   `cli:"name"`
-	SandboxGroupID   string   `cli:"group"`
-	Plan             string   `cli:"plan"`
-	Region           string   `cli:"region"`
-	Timeout          int      `cli:"timeout"`
-	IdleTimeout      int      `cli:"idle-timeout"`
-	NetworkPolicy    string   `cli:"network-policy"`
-	AllowEgressHTTPS []string `cli:"allow-egress-https"`
-	EnvVars          []string `cli:"env-var"`
-	EnvFiles         []string `cli:"env-file"`
-	SnapshotID       string   `cli:"snapshot-id"`
-	From             string   `cli:"from"`
-	Image            string   `cli:"image"`
-	ExposePorts      []int    `cli:"expose-ports"`
-	Wait             bool     `cli:"wait"`
-	SharedFilesystem string   `cli:"shared-filesystem"`
+	Name              string   `cli:"name"`
+	SandboxGroupID    string   `cli:"group"`
+	Plan              string   `cli:"plan"`
+	Region            string   `cli:"region"`
+	Timeout           int      `cli:"timeout"`
+	IdleTimeout       int      `cli:"idle-timeout"`
+	NetworkPolicy     string   `cli:"network-policy"`
+	AllowEgressHTTPS  []string `cli:"allow-egress-https"`
+	EnvVars           []string `cli:"env-var"`
+	EnvFiles          []string `cli:"env-file"`
+	SnapshotID        string   `cli:"snapshot-id"`
+	From              string   `cli:"from"`
+	Image             string   `cli:"image"`
+	ExposePorts       []int    `cli:"expose-ports"`
+	Wait              bool     `cli:"wait"`
+	SharedFilesystems []string `cli:"shared-filesystem"`
 }
 
 func (i *SandboxCreateInput) Validate(_ bool) error {
@@ -67,17 +67,20 @@ func (i *SandboxCreateInput) Validate(_ bool) error {
 	return nil
 }
 
-// sharedFilesystems turns --shared-filesystem into the request's mount list.
-// The API accepts one shared filesystem per sandbox, so the flag is single.
+// sharedFilesystems parses each --shared-filesystem into a request mount.
 func (i *SandboxCreateInput) sharedFilesystems() ([]sandboxclient.SandboxSharedFilesystem, error) {
-	if i.SharedFilesystem == "" {
+	if len(i.SharedFilesystems) == 0 {
 		return nil, nil
 	}
-	fs, err := types.ParseSharedFilesystem(i.SharedFilesystem)
-	if err != nil {
-		return nil, err
+	mounts := make([]sandboxclient.SandboxSharedFilesystem, 0, len(i.SharedFilesystems))
+	for _, value := range i.SharedFilesystems {
+		fs, err := types.ParseSharedFilesystem(value)
+		if err != nil {
+			return nil, err
+		}
+		mounts = append(mounts, fs)
 	}
-	return []sandboxclient.SandboxSharedFilesystem{fs}, nil
+	return mounts, nil
 }
 
 // resolvedNetworkPolicy implies allow-list when --allow-egress-* rules are
@@ -199,6 +202,7 @@ Examples:
   render sandboxes create --from gold --wait
   render sandboxes create --expose-ports 8080,6080
   render sandboxes create --shared-filesystem data:/data
+  render sandboxes create --shared-filesystem data:/data --shared-filesystem logs:/logs
 `,
 	}
 
@@ -232,7 +236,7 @@ Examples:
 	cmd.Flags().IntSlice("expose-ports", nil, "Expose these ports at public URLs when the sandbox starts, e.g. 8080,6080. Up to 10 ports. Change them later with \"render sandboxes ports\"")
 	setFlagPlaceholder(cmd.Flags(), "expose-ports", "PORTS")
 	cmd.Flags().Bool("wait", false, fmt.Sprintf("Wait until the sandbox is running, up to %d seconds, instead of returning while it's still creating", int(sandbox.WaitTimeout.Seconds())))
-	cmd.Flags().String("shared-filesystem", "", "Mount a shared filesystem as NAME:MOUNT_PATH, e.g. data:/data. The first sandbox to use a name creates the filesystem; later sandboxes in the workspace share it. Shared filesystems are currently in alpha and the API is subject to change.")
+	cmd.Flags().StringArray("shared-filesystem", nil, "Mount a shared filesystem as NAME:MOUNT_PATH, e.g. data:/data. Repeat to mount several. The first sandbox to use a name creates the filesystem; later sandboxes in the workspace share it. Shared filesystems are currently in alpha and the API is subject to change.")
 	setFlagPlaceholder(cmd.Flags(), "shared-filesystem", "NAME:MOUNT_PATH")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

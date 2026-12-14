@@ -591,10 +591,13 @@ func TestSandboxCreate_NetworkPolicyRequest(t *testing.T) {
 func TestSandboxCreate_SharedFilesystemRequest(t *testing.T) {
 	server := newSandboxCreateServer(t)
 
-	out, err := executeSandboxCommand(t, server, "sandboxes", "create", "--output", "json", "--shared-filesystem", "data:/data")
+	out, err := executeSandboxCommand(t, server, "sandboxes", "create", "--output", "json", "--shared-filesystem", "data:/data", "--shared-filesystem", "logs:/logs")
 	require.NoError(t, err)
 
-	want := []any{map[string]any{"name": "data", "mountPath": "/data"}}
+	want := []any{
+		map[string]any{"name": "data", "mountPath": "/data"},
+		map[string]any{"name": "logs", "mountPath": "/logs"},
+	}
 	req, ok := server.LastRequest("POST", "/sandboxes")
 	require.True(t, ok, "expected a create request")
 	body := testrequire.ParseJSONMap(t, string(req.Body))
