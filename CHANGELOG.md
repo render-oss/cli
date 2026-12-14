@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.44.0] - 2026-12-14
+
+### Added
+
+- Alpha: `render blueprints list`, `create`, `plan`, `approve`, and `update` to manage Blueprints. The `render ea blueprints` commands still work
+
+### Changed
+
+- `render sandboxes create` accepts `--shared-filesystem` more than once to mount several shared filesystems
+
 ## [2.43.0] - 2026-12-09
 
 ### Changed
