@@ -278,6 +278,7 @@ func postgresListItem(pg *client.PostgresDetail) client.Postgres {
 		Suspenders:              pg.Suspenders,
 		UpdatedAt:               pg.UpdatedAt,
 		Version:                 pg.Version,
+		MinorVersion:            pg.MinorVersion,
 	}
 }
 

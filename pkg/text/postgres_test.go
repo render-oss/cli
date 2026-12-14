@@ -19,6 +19,7 @@ func basicPostgres() *client.PostgresDetail {
 		Name:         "my-pg",
 		Plan:         pgclient.Free,
 		Version:      "18",
+		MinorVersion: new("18.2"),
 		Region:       client.Oregon,
 		Status:       client.DatabaseStatusAvailable,
 		DatabaseName: "appdb",
@@ -45,6 +46,7 @@ func TestPostgresDetail_BasicFields(t *testing.T) {
 	assert.Contains(t, out, "ID: dpg-abc123")
 	assert.Contains(t, out, "Plan: free")
 	assert.Contains(t, out, "Version: 18")
+	assert.Contains(t, out, "MinorVersion: 18.2")
 	assert.Contains(t, out, "Region: oregon")
 	assert.Contains(t, out, "Status: available")
 	assert.Contains(t, out, "Database: appdb")
@@ -79,6 +81,7 @@ func TestPostgresDetail_HappyPath(t *testing.T) {
 		"Environment: production (evm-production)",
 		"Plan: free",
 		"Version: 18",
+		"MinorVersion: 18.2",
 		"Region: oregon",
 		"Status: available",
 		"Database: appdb",

@@ -1070,6 +1070,7 @@ const (
 	N16 PostgresVersion = "16"
 	N17 PostgresVersion = "17"
 	N18 PostgresVersion = "18"
+	N19 PostgresVersion = "19"
 )
 
 // Valid indicates whether the value is a known member of the PostgresVersion enum.
@@ -1090,6 +1091,8 @@ func (e PostgresVersion) Valid() bool {
 	case N17:
 		return true
 	case N18:
+		return true
+	case N19:
 		return true
 	default:
 		return false
@@ -2663,15 +2666,17 @@ type Postgres struct {
 	EnvironmentId          *string `json:"environmentId,omitempty"`
 
 	// ExpiresAt The time at which the database will be expire. Applies to free tier databases only.
-	ExpiresAt               *time.Time                  `json:"expiresAt,omitempty"`
-	HighAvailabilityEnabled bool                        `json:"highAvailabilityEnabled"`
-	Id                      string                      `json:"id"`
-	IpAllowList             []CidrBlockAndDescription   `json:"ipAllowList"`
-	Name                    string                      `json:"name"`
-	Owner                   Owner                       `json:"owner"`
-	Plan                    externalRef16.PostgresPlans `json:"plan"`
-	PrimaryPostgresID       *string                     `json:"primaryPostgresID,omitempty"`
-	ReadReplicas            ReadReplicas                `json:"readReplicas"`
+	ExpiresAt               *time.Time                `json:"expiresAt,omitempty"`
+	HighAvailabilityEnabled bool                      `json:"highAvailabilityEnabled"`
+	Id                      string                    `json:"id"`
+	IpAllowList             []CidrBlockAndDescription `json:"ipAllowList"`
+	MinorVersion            *string                   `json:"minorVersion,omitempty"`
+	Name                    string                    `json:"name"`
+	Owner                   Owner                     `json:"owner"`
+
+	Plan               externalRef16.PostgresPlans `json:"plan"`
+	PrimaryPostgresID  *string                     `json:"primaryPostgresID,omitempty"`
+	ReadReplicas       ReadReplicas                `json:"readReplicas"`
 
 	// Region Defaults to "oregon"
 	Region     Region            `json:"region"`
@@ -2718,12 +2723,14 @@ type PostgresDetail struct {
 	Id                      string                        `json:"id"`
 	IpAllowList             []CidrBlockAndDescription     `json:"ipAllowList"`
 	Maintenance             *externalRef13.MaintenanceRun `json:"maintenance,omitempty"`
+	MinorVersion            *string                       `json:"minorVersion,omitempty"`
 	Name                    string                        `json:"name"`
 	Owner                   Owner                         `json:"owner"`
 	ParameterOverrides      *PostgresParameterOverrides   `json:"parameterOverrides,omitempty"`
-	Plan                    externalRef16.PostgresPlans   `json:"plan"`
-	PrimaryPostgresID       *string                       `json:"primaryPostgresID,omitempty"`
-	ReadReplicas            ReadReplicas                  `json:"readReplicas"`
+
+	Plan               externalRef16.PostgresPlans `json:"plan"`
+	PrimaryPostgresID  *string                     `json:"primaryPostgresID,omitempty"`
+	ReadReplicas       ReadReplicas                `json:"readReplicas"`
 
 	// Region Defaults to "oregon"
 	Region     Region                  `json:"region"`

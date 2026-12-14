@@ -52,6 +52,17 @@ func PostgresDetail(pg *postgres.PostgresOut) string {
 	lines = append(lines,
 		fmt.Sprintf("Plan: %s", string(pg.Plan)),
 		fmt.Sprintf("Version: %s", string(pg.Version)),
+	)
+	if pg.MinorVersion == nil {
+		lines = append(lines,
+			fmt.Sprintf("MinorVersion: null"),
+		)
+	} else {
+		lines = append(lines,
+			fmt.Sprintf("MinorVersion: %s", *pg.MinorVersion),
+		)
+	}
+	lines = append(lines,
 		fmt.Sprintf("Region: %s", string(pg.Region)),
 		fmt.Sprintf("Status: %s", string(pg.Status)),
 		fmt.Sprintf("Database: %s", pg.DatabaseName),
