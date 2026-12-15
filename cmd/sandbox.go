@@ -26,7 +26,7 @@ sandboxes from it with "render sandboxes create --snapshot-id".
 
 Examples:
   render sandboxes create
-  render sandboxes create --plan=2c-4g --region=oregon
+  render sandboxes create --plan=2c-4g
   render sandboxes create --snapshot-id snp-abc123
   render sandboxes copy ./main.py sbx-abc123:/app/main.py
   render sandboxes exec sbx-abc123 -- echo hello

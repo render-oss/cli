@@ -27,7 +27,6 @@ type CreateInput struct {
 	Name           *string
 	SandboxGroupID string
 	Plan           string
-	Region         string
 	Timeout        *int
 	IdleTimeout    *int
 	NetworkPolicy  string

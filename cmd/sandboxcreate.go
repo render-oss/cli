@@ -21,7 +21,6 @@ type SandboxCreateInput struct {
 	Name              string   `cli:"name"`
 	SandboxGroupID    string   `cli:"group"`
 	Plan              string   `cli:"plan"`
-	Region            string   `cli:"region"`
 	Timeout           int      `cli:"timeout"`
 	IdleTimeout       int      `cli:"idle-timeout"`
 	NetworkPolicy     string   `cli:"network-policy"`
@@ -209,7 +208,6 @@ Examples:
 	cmd.Flags().String("name", "", "Label the sandbox, e.g. my-agent. Names aren't unique; use the ID to address the sandbox. Up to 64 characters, and can't start with sbx-")
 	setFlagPlaceholder(cmd.Flags(), "name", "NAME")
 	cmd.Flags().String("plan", "", "Compute plan: "+strings.Join(sandboxPlanNames(), ", "))
-	cmd.Flags().String("region", "", "Accepted for compatibility; placement uses the sandbox group region")
 	cmd.Flags().String("group", "", "Sandbox group ID. Omit to use the workspace default group")
 	setFlagPlaceholder(cmd.Flags(), "group", "SANDBOX_GROUP_ID")
 	setFlagAlias(cmd.Flags(), "sandbox-group", "group")
@@ -295,7 +293,6 @@ Examples:
 				Name:              name,
 				SandboxGroupID:    input.SandboxGroupID,
 				Plan:              input.Plan,
-				Region:            input.Region,
 				Timeout:           timeout,
 				IdleTimeout:       idleTimeout,
 				NetworkPolicy:     input.resolvedNetworkPolicy(),
