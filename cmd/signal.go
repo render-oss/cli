@@ -17,8 +17,6 @@ func newSignalsCmd(children ...*cobra.Command) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "signals",
 		Short: "Send signals to flow runs",
-		// Hidden until custom signals are supported (WOR-2241).
-		Hidden: true,
 	}
 	cmd.AddCommand(children...)
 	return cmd
@@ -44,7 +42,7 @@ func newSignalSendCmd(deps *dependencies.Dependencies) *cobra.Command {
 The flow receives the signal's payload when it waits on that channel. The
 payload is any JSON value, up to 250 KB. Provide it inline with --payload or
 load it from a file with --payload-file. Without either, the signal has no
-value.
+payload.
 
 Signals can only be sent to flow runs that haven't finished.`,
 		Example: `  # Send a signal with a JSON payload
