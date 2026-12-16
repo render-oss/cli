@@ -164,6 +164,11 @@ func (h *ServerHandler) PostStepSleep(ctx context.Context, params PostStepSleepR
 	return h.Durable.StepSleep(ctx, *params.Body)
 }
 
+// PostStepSignal isn't served yet, so signal steps answer 400.
+func (h *ServerHandler) PostStepSignal(ctx context.Context, params PostStepSignalRequestObject) (PostStepSignalResponseObject, error) {
+	return PostStepSignal400Response{}, nil
+}
+
 func (h *ServerHandler) PostWait(ctx context.Context, params PostWaitRequestObject) (PostWaitResponseObject, error) {
 	if h.Durable == nil {
 		return PostWait400Response{}, nil

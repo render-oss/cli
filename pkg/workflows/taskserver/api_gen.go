@@ -118,11 +118,14 @@ type LimitError struct {
 // LimitErrorCode defines model for LimitError.Code.
 type LimitErrorCode string
 
-// Payload An encoded value, matching the step-history proto. Serializer 1 is JSON.
+// Payload An encoded value, matching the step-history proto. Serializer 1 is JSON, 2 is JSON compressed with zstd.
 type Payload struct {
 	Data       *[]byte `json:"data,omitempty"`
 	Serializer int32   `json:"serializer"`
-	Url        *string `json:"url,omitempty"`
+
+	// Size The value's length in bytes before compression. Optional: for serializer 2 the zstd frame header declares it, and a value given here must match. For JSON it must match the data's length.
+	Size *int64  `json:"size,omitempty"`
+	Url  *string `json:"url,omitempty"`
 }
 
 // RetryConfig defines model for RetryConfig.
@@ -162,6 +165,15 @@ type RunSubtaskResponse struct {
 	TaskRunId string `json:"task_run_id"`
 }
 
+// SignalRequest defines model for SignalRequest.
+type SignalRequest struct {
+	// SignalChannel The channel the step waits on. The first signal sent to the run on this channel completes the step, and its payload is the step's output.
+	SignalChannel string `json:"signal_channel"`
+
+	// StepKey Identifies a step within its run.
+	StepKey StepKey `json:"step_key"`
+}
+
 // SleepRequest defines model for SleepRequest.
 type SleepRequest struct {
 	// DurationMs The requested duration, from 5 seconds to 30 days. Recorded as the step's input.
@@ -177,7 +189,7 @@ type StepAttempt struct {
 	Data    *StepAttemptData `json:"data,omitempty"`
 	EndedAt time.Time        `json:"ended_at"`
 
-	// Error An encoded value, matching the step-history proto. Serializer 1 is JSON.
+	// Error An encoded value, matching the step-history proto. Serializer 1 is JSON, 2 is JSON compressed with zstd.
 	Error Payload `json:"error"`
 
 	// Key Identifies a step within its run.
@@ -283,7 +295,7 @@ type StepOutcome struct {
 	// FinalAttempt A failed attempt of an inline step, matching the step-history proto.
 	FinalAttempt *StepAttempt `json:"final_attempt,omitempty"`
 
-	// Output An encoded value, matching the step-history proto. Serializer 1 is JSON.
+	// Output An encoded value, matching the step-history proto. Serializer 1 is JSON, 2 is JSON compressed with zstd.
 	Output *Payload `json:"output,omitempty"`
 }
 
@@ -300,17 +312,26 @@ type StepRecord struct {
 	Error           *StepError `json:"error,omitempty"`
 
 	// Input The step's arguments.
-	Input     *[]byte   `json:"input,omitempty"`
-	Output    *[]byte   `json:"output,omitempty"`
-	StartedAt time.Time `json:"started_at"`
+	Input *[]byte `json:"input,omitempty"`
+
+	// InputSerializer How input is encoded. Absent means 1, JSON.
+	InputSerializer *int32  `json:"input_serializer,omitempty"`
+	Output          *[]byte `json:"output,omitempty"`
+
+	// OutputSerializer How output is encoded. Absent means 1, JSON.
+	OutputSerializer *int32 `json:"output_serializer,omitempty"`
+
+	// SignalChannel Signal steps only. The channel the signal arrives on.
+	SignalChannel *string   `json:"signal_channel,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
 
 	// StepKey Identifies a step within its run.
 	StepKey StepKey `json:"step_key"`
 
-	// TaskName Empty for a sleep.
+	// TaskName The task or function the step runs, if any.
 	TaskName *string `json:"task_name,omitempty"`
 
-	// Type inline | invoked | sleep. An unknown value is a determinism error.
+	// Type The step's type. An unknown value is a determinism error.
 	Type string `json:"type"`
 
 	// WakeAt Sleep steps only.
@@ -324,12 +345,21 @@ type StepRecord struct {
 type StepResult struct {
 	Error  *StepError `json:"error,omitempty"`
 	Output *[]byte    `json:"output,omitempty"`
+
+	// OutputSerializer How output is encoded. Absent means 1, JSON.
+	OutputSerializer *int32 `json:"output_serializer,omitempty"`
 }
 
 // StepStartRequest defines model for StepStartRequest.
 type StepStartRequest struct {
 	// Input The step's arguments.
-	Input     *[]byte    `json:"input,omitempty"`
+	Input *[]byte `json:"input,omitempty"`
+
+	// InputSerializer How input is encoded: 1 is JSON, 2 is JSON compressed with zstd. Absent means 1.
+	InputSerializer *int32 `json:"input_serializer,omitempty"`
+
+	// InputSize The input's length in bytes before compression. Optional: when input_serializer is 2, the zstd frame header declares it, and a value given here must match.
+	InputSize *int64     `json:"input_size,omitempty"`
 	StartedAt *time.Time `json:"started_at,omitempty"`
 
 	// StepKey Identifies a step within its run.
@@ -490,6 +520,9 @@ type PostStepInlineCompleteJSONRequestBody = StepCompleteRequest
 // PostStepInlineStartJSONRequestBody defines body for PostStepInlineStart for application/json ContentType.
 type PostStepInlineStartJSONRequestBody = StepStartRequest
 
+// PostStepSignalJSONRequestBody defines body for PostStepSignal for application/json ContentType.
+type PostStepSignalJSONRequestBody = SignalRequest
+
 // PostStepSleepJSONRequestBody defines body for PostStepSleep for application/json ContentType.
 type PostStepSleepJSONRequestBody = SleepRequest
 
@@ -606,6 +639,11 @@ type ClientInterface interface {
 	PostStepInlineStartWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostStepInlineStart(ctx context.Context, body PostStepInlineStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostStepSignalWithBody request with any body
+	PostStepSignalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostStepSignal(ctx context.Context, body PostStepSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PostStepSleepWithBody request with any body
 	PostStepSleepWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -788,6 +826,30 @@ func (c *Client) PostStepInlineStartWithBody(ctx context.Context, contentType st
 
 func (c *Client) PostStepInlineStart(ctx context.Context, body PostStepInlineStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostStepInlineStartRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostStepSignalWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostStepSignalRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostStepSignal(ctx context.Context, body PostStepSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostStepSignalRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1207,6 +1269,46 @@ func NewPostStepInlineStartRequestWithBody(server string, contentType string, bo
 	return req, nil
 }
 
+// NewPostStepSignalRequest calls the generic PostStepSignal builder with application/json body
+func NewPostStepSignalRequest(server string, body PostStepSignalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostStepSignalRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostStepSignalRequestWithBody generates requests for PostStepSignal with any type of body
+func NewPostStepSignalRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/step-signal")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewPostStepSleepRequest calls the generic PostStepSleep builder with application/json body
 func NewPostStepSleepRequest(server string, body PostStepSleepJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -1368,6 +1470,11 @@ type ClientWithResponsesInterface interface {
 
 	PostStepInlineStartWithResponse(ctx context.Context, body PostStepInlineStartJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepInlineStartResponse, error)
 
+	// PostStepSignalWithBodyWithResponse request with any body
+	PostStepSignalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepSignalResponse, error)
+
+	PostStepSignalWithResponse(ctx context.Context, body PostStepSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepSignalResponse, error)
+
 	// PostStepSleepWithBodyWithResponse request with any body
 	PostStepSleepWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepSleepResponse, error)
 
@@ -1473,6 +1580,7 @@ type PostRunSubtaskResponse struct {
 	JSON404      *RunSubtaskError
 	JSON409      *RunSubtaskError
 	JSON422      *LimitError
+	JSON429      *RunSubtaskError
 }
 
 // Status returns HTTPResponse.Status
@@ -1557,6 +1665,29 @@ func (r PostStepInlineStartResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r PostStepInlineStartResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PostStepSignalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON409      *StepConflictError
+	JSON422      *LimitError
+}
+
+// Status returns HTTPResponse.Status
+func (r PostStepSignalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostStepSignalResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -1736,6 +1867,23 @@ func (c *ClientWithResponses) PostStepInlineStartWithResponse(ctx context.Contex
 	return ParsePostStepInlineStartResponse(rsp)
 }
 
+// PostStepSignalWithBodyWithResponse request with arbitrary body returning *PostStepSignalResponse
+func (c *ClientWithResponses) PostStepSignalWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepSignalResponse, error) {
+	rsp, err := c.PostStepSignalWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostStepSignalResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostStepSignalWithResponse(ctx context.Context, body PostStepSignalJSONRequestBody, reqEditors ...RequestEditorFn) (*PostStepSignalResponse, error) {
+	rsp, err := c.PostStepSignal(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostStepSignalResponse(rsp)
+}
+
 // PostStepSleepWithBodyWithResponse request with arbitrary body returning *PostStepSleepResponse
 func (c *ClientWithResponses) PostStepSleepWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostStepSleepResponse, error) {
 	rsp, err := c.PostStepSleepWithBody(ctx, contentType, body, reqEditors...)
@@ -1903,6 +2051,13 @@ func ParsePostRunSubtaskResponse(rsp *http.Response) (*PostRunSubtaskResponse, e
 		}
 		response.JSON422 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest RunSubtaskError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	}
 
 	return response, nil
@@ -2028,6 +2183,39 @@ func ParsePostStepInlineStartResponse(rsp *http.Response) (*PostStepInlineStartR
 	return response, nil
 }
 
+// ParsePostStepSignalResponse parses an HTTP response from a PostStepSignalWithResponse call
+func ParsePostStepSignalResponse(rsp *http.Response) (*PostStepSignalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostStepSignalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest StepConflictError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest LimitError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParsePostStepSleepResponse parses an HTTP response from a PostStepSleepWithResponse call
 func ParsePostStepSleepResponse(rsp *http.Response) (*PostStepSleepResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -2113,6 +2301,9 @@ type ServerInterface interface {
 	// Record an inline step's start, before its first attempt runs
 	// (POST /step-inline/start)
 	PostStepInlineStart(w http.ResponseWriter, r *http.Request)
+	// Wait in a workflow for a signal sent to its run
+	// (POST /step-signal)
+	PostStepSignal(w http.ResponseWriter, r *http.Request)
 	// Sleep a workflow for a duration
 	// (POST /step-sleep)
 	PostStepSleep(w http.ResponseWriter, r *http.Request)
@@ -2170,6 +2361,12 @@ func (_ Unimplemented) PostStepInlineComplete(w http.ResponseWriter, r *http.Req
 // Record an inline step's start, before its first attempt runs
 // (POST /step-inline/start)
 func (_ Unimplemented) PostStepInlineStart(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Wait in a workflow for a signal sent to its run
+// (POST /step-signal)
+func (_ Unimplemented) PostStepSignal(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2326,6 +2523,20 @@ func (siw *ServerInterfaceWrapper) PostStepInlineStart(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostStepInlineStart(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostStepSignal operation middleware
+func (siw *ServerInterfaceWrapper) PostStepSignal(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostStepSignal(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2499,6 +2710,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/step-inline/start", wrapper.PostStepInlineStart)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/step-signal", wrapper.PostStepSignal)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/step-sleep", wrapper.PostStepSleep)
@@ -2689,6 +2903,15 @@ type PostRunSubtask422JSONResponse LimitError
 func (response PostRunSubtask422JSONResponse) VisitPostRunSubtaskResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostRunSubtask429JSONResponse RunSubtaskError
+
+func (response PostRunSubtask429JSONResponse) VisitPostRunSubtaskResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -2886,6 +3109,64 @@ func (response PostStepInlineStart503Response) VisitPostStepInlineStartResponse(
 	return nil
 }
 
+type PostStepSignalRequestObject struct {
+	Body *PostStepSignalJSONRequestBody
+}
+
+type PostStepSignalResponseObject interface {
+	VisitPostStepSignalResponse(w http.ResponseWriter) error
+}
+
+type PostStepSignal200Response struct {
+}
+
+func (response PostStepSignal200Response) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(200)
+	return nil
+}
+
+type PostStepSignal400Response struct {
+}
+
+func (response PostStepSignal400Response) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type PostStepSignal409JSONResponse StepConflictError
+
+func (response PostStepSignal409JSONResponse) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostStepSignal422JSONResponse LimitError
+
+func (response PostStepSignal422JSONResponse) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PostStepSignal500Response struct {
+}
+
+func (response PostStepSignal500Response) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(500)
+	return nil
+}
+
+type PostStepSignal503Response struct {
+}
+
+func (response PostStepSignal503Response) VisitPostStepSignalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
 type PostStepSleepRequestObject struct {
 	Body *PostStepSleepJSONRequestBody
 }
@@ -3011,6 +3292,9 @@ type StrictServerInterface interface {
 	// Record an inline step's start, before its first attempt runs
 	// (POST /step-inline/start)
 	PostStepInlineStart(ctx context.Context, request PostStepInlineStartRequestObject) (PostStepInlineStartResponseObject, error)
+	// Wait in a workflow for a signal sent to its run
+	// (POST /step-signal)
+	PostStepSignal(ctx context.Context, request PostStepSignalRequestObject) (PostStepSignalResponseObject, error)
 	// Sleep a workflow for a duration
 	// (POST /step-sleep)
 	PostStepSleep(ctx context.Context, request PostStepSleepRequestObject) (PostStepSleepResponseObject, error)
@@ -3284,6 +3568,37 @@ func (sh *strictHandler) PostStepInlineStart(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostStepInlineStartResponseObject); ok {
 		if err := validResponse.VisitPostStepInlineStartResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostStepSignal operation middleware
+func (sh *strictHandler) PostStepSignal(w http.ResponseWriter, r *http.Request) {
+	var request PostStepSignalRequestObject
+
+	var body PostStepSignalJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostStepSignal(ctx, request.(PostStepSignalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostStepSignal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostStepSignalResponseObject); ok {
+		if err := validResponse.VisitPostStepSignalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
