@@ -136,6 +136,7 @@ Environment variables:
 		coordinator := orchestrator.NewCoordinator(
 			ctx,
 			store,
+			signalStore,
 			orchestrator.NewExec(logs, debugMode, commandArgs[0], extraEnv, commandArgs[1:]...),
 			socketTracker,
 			taskServerFactory,

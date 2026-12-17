@@ -31,6 +31,7 @@ type sdkAttempt struct {
 type workflowHarness struct {
 	coordinator *orchestrator.Coordinator
 	store       *store.TaskStore
+	signalStore *store.SignalStore
 
 	mu       sync.Mutex
 	attempts map[string]chan *sdkAttempt
@@ -75,8 +76,9 @@ func newWorkflowHarnessWithReporter(t *testing.T, tasks []taskserver.Task, repor
 	}
 
 	h := &workflowHarness{
-		store:    store.NewTaskStore(cfg.storeOpts...),
-		attempts: make(map[string]chan *sdkAttempt),
+		store:       store.NewTaskStore(cfg.storeOpts...),
+		signalStore: store.NewSignalStore(),
+		attempts:    make(map[string]chan *sdkAttempt),
 	}
 	sockets, err := orchestrator.NewSocketTracker(ctx)
 	require.NoError(t, err)
@@ -104,7 +106,7 @@ func newWorkflowHarnessWithReporter(t *testing.T, tasks []taskserver.Task, repor
 		},
 	}
 
-	h.coordinator = orchestrator.NewCoordinator(ctx, h.store, exec, sockets, &fakeServerFactory{
+	h.coordinator = orchestrator.NewCoordinator(ctx, h.store, h.signalStore, exec, sockets, &fakeServerFactory{
 		newHandler: func(socket net.Listener, input taskserver.GetInput200JSONResponse, getResult taskserver.GetSubtaskResultFunc, startSubtask taskserver.StartSubtaskFunc) *taskserver.ServerHandler {
 			handler := factory.NewHandler(socket, input, getResult, startSubtask, nil)
 			if input.TaskName == "" {

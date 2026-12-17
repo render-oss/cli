@@ -95,8 +95,8 @@ func (s *SignalStore) Deliver(flowRunID, channel string, payload json.RawMessage
 	return sig, nil
 }
 
-// Pending returns the signals still queued on a channel of a run, oldest
-// first.
+// Pending returns the signals received on a channel of a run, oldest first.
+// Signals are kept for the life of the run.
 func (s *SignalStore) Pending(flowRunID, channel string) []Signal {
 	s.mu.Lock()
 	defer s.mu.Unlock()

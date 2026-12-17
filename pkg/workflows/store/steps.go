@@ -15,6 +15,8 @@ const (
 	// StepTypeInvoke is a ctx.invoke call.
 	StepTypeInvoke = "invoked"
 	StepTypeSleep  = "sleep"
+	// StepTypeSignal is a ctx.wait_for_signal call.
+	StepTypeSignal = "signal"
 )
 
 var (

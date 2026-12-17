@@ -40,6 +40,7 @@ type DurableBackend interface {
 	StepInlineAttempt(ctx context.Context, req StepAttemptRequest) (PostStepInlineAttemptResponseObject, error)
 	StepInlineComplete(ctx context.Context, req StepCompleteRequest) (PostStepInlineCompleteResponseObject, error)
 	StepSleep(ctx context.Context, req SleepRequest) (PostStepSleepResponseObject, error)
+	StepSignal(ctx context.Context, req SignalRequest) (PostStepSignalResponseObject, error)
 	Wait(ctx context.Context, req WaitTargetsRequest) (PostWaitResponseObject, error)
 }
 
@@ -164,9 +165,11 @@ func (h *ServerHandler) PostStepSleep(ctx context.Context, params PostStepSleepR
 	return h.Durable.StepSleep(ctx, *params.Body)
 }
 
-// PostStepSignal isn't served yet, so signal steps answer 400.
 func (h *ServerHandler) PostStepSignal(ctx context.Context, params PostStepSignalRequestObject) (PostStepSignalResponseObject, error) {
-	return PostStepSignal400Response{}, nil
+	if h.Durable == nil {
+		return PostStepSignal400Response{}, nil
+	}
+	return h.Durable.StepSignal(ctx, *params.Body)
 }
 
 func (h *ServerHandler) PostWait(ctx context.Context, params PostWaitRequestObject) (PostWaitResponseObject, error) {

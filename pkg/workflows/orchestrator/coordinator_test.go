@@ -100,6 +100,7 @@ func TestStartTaskNotFound(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		&fakeSdkExec{
 			startService: func(ctx context.Context, taskRunID string, socket string, mode orchestrator.Mode) (func() error, <-chan error, error) {
 				return func() error { return nil }, neverExits(), nil
@@ -139,7 +140,7 @@ func TestTaskInputRunIDs(t *testing.T) {
 	handlers := make(map[string]*taskserver.ServerHandler)
 	factory := taskserver.NewTaskServerFactory()
 	exec, _ := controllableSdkExec()
-	coordinator := orchestrator.NewCoordinator(ctx, s, exec, sockets, &fakeServerFactory{
+	coordinator := orchestrator.NewCoordinator(ctx, s, store.NewSignalStore(), exec, sockets, &fakeServerFactory{
 		newHandler: func(socket net.Listener, input taskserver.GetInput200JSONResponse, getResult taskserver.GetSubtaskResultFunc, startSubtask taskserver.StartSubtaskFunc) *taskserver.ServerHandler {
 			h := factory.NewHandler(socket, input, getResult, startSubtask, nil)
 			if input.TaskName == "" {
@@ -219,6 +220,7 @@ func TestStartTask(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		&fakeSdkExec{
 			startService: func(ctx context.Context, taskRunID string, socket string, mode orchestrator.Mode) (func() error, <-chan error, error) {
 				if startCount == 0 {
@@ -325,6 +327,7 @@ func TestSubtaskRetryKeepsParentAlive(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		exec,
 		socketTracker,
 		parentSubtaskFactory(tasks, postTasksChan, subtaskPostCallbackChan, subtaskPostTasksChan, &startSubtaskFunc),
@@ -406,6 +409,7 @@ func TestPopulateTasksProcessExits(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		&fakeSdkExec{
 			startService: func(ctx context.Context, taskRunID string, socket string, mode orchestrator.Mode) (func() error, <-chan error, error) {
 				processDone := make(chan error, 1)
@@ -461,6 +465,7 @@ func TestCancelTaskRun(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		exec,
 		socketTracker,
 		&fakeServerFactory{
@@ -616,6 +621,7 @@ func startTaskWithSubtask(t *testing.T) *taskWithSubtaskHarness {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		exec,
 		socketTracker,
 		parentSubtaskFactory(tasks, postTasksChan, subtaskPostCallbackChan, subtaskPostTasksChan, &startSubtaskFunc),
@@ -743,6 +749,7 @@ func TestRetryOnProcessExit(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		exec,
 		socketTracker,
 		&fakeServerFactory{
@@ -853,7 +860,7 @@ func TestCancelTaskRunDuringRetryWait(t *testing.T) {
 
 	exec, runChan := controllableSdkExec()
 	coordinator := orchestrator.NewCoordinator(
-		ctx, s, exec, socketTracker,
+		ctx, s, store.NewSignalStore(), exec, socketTracker,
 		&fakeServerFactory{
 			newHandler: func(socket net.Listener, input taskserver.GetInput200JSONResponse, getSubtaskResultFunc taskserver.GetSubtaskResultFunc, startSubtaskFunc taskserver.StartSubtaskFunc) *taskserver.ServerHandler {
 				return &taskserver.ServerHandler{
@@ -925,6 +932,7 @@ func TestNoRetryWithoutConfig(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		&fakeSdkExec{
 			startService: func(ctx context.Context, taskRunID string, socket string, mode orchestrator.Mode) (func() error, <-chan error, error) {
 				if mode == orchestrator.ModeRegister {
@@ -989,6 +997,7 @@ func TestStartTaskProcessExits(t *testing.T) {
 	coordinator := orchestrator.NewCoordinator(
 		ctx,
 		s,
+		store.NewSignalStore(),
 		&fakeSdkExec{
 			startService: func(ctx context.Context, taskRunID string, socket string, mode orchestrator.Mode) (func() error, <-chan error, error) {
 				startCount++

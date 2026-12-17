@@ -280,6 +280,11 @@ func (h *ServerHandler) DeliverFlowRunSignal(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Wake the run if it's paused waiting on this channel.
+	if h.coordinator != nil {
+		h.coordinator.SignalDelivered(flowRunID, channel)
+	}
+
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(workflows.FlowRunSignal{Id: sig.ID, ChannelName: sig.Channel, FlowRunId: flowRunID})
 }

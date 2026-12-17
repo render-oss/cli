@@ -39,8 +39,9 @@ type StatusReporter interface {
 }
 
 type Coordinator struct {
-	store   *store.TaskStore
-	sdkExec sdkExec
+	store       *store.TaskStore
+	signalStore *store.SignalStore
+	sdkExec     sdkExec
 
 	callbackURL string
 
@@ -100,9 +101,10 @@ type serverFactory interface {
 	) *taskserver.ServerHandler
 }
 
-func NewCoordinator(ctx context.Context, store *store.TaskStore, sdkExec sdkExec, socketTracker *SocketTracker, serverFactory serverFactory, statusReporter StatusReporter, opts ...CoordinatorOption) *Coordinator {
+func NewCoordinator(ctx context.Context, taskStore *store.TaskStore, signalStore *store.SignalStore, sdkExec sdkExec, socketTracker *SocketTracker, serverFactory serverFactory, statusReporter StatusReporter, opts ...CoordinatorOption) *Coordinator {
 	coordinator := &Coordinator{
-		store:           store,
+		store:           taskStore,
+		signalStore:     signalStore,
 		sdkExec:         sdkExec,
 		socketTracker:   socketTracker,
 		serverFactory:   serverFactory,

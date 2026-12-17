@@ -35,18 +35,27 @@ type suspendSignal struct {
 	childRunIDs []string
 	// wakeAt is the earliest wake time of the open sleep steps waited on.
 	wakeAt *time.Time
+	// signalChannels are the channels of the open signal steps waited on.
+	signalChannels []string
 }
 
 // describe says what a paused run waits on, for the terminal.
 func (w suspendSignal) describe() string {
+	var waitingOn []string
+	if len(w.childRunIDs) > 0 {
+		waitingOn = append(waitingOn, strings.Join(w.childRunIDs, ", "))
+	}
+	if len(w.signalChannels) > 0 {
+		waitingOn = append(waitingOn, "signal "+strings.Join(w.signalChannels, ", "))
+	}
 	var until string
 	if w.wakeAt != nil {
 		until = "until " + w.wakeAt.Local().Format("2006-01-02 15:04:05")
 	}
-	if len(w.childRunIDs) == 0 {
+	if len(waitingOn) == 0 {
 		return "sleeping " + until
 	}
-	desc := "waiting on " + strings.Join(w.childRunIDs, ", ")
+	desc := "waiting on " + strings.Join(waitingOn, ", ")
 	if until != "" {
 		desc += " or " + until
 	}
@@ -311,11 +320,34 @@ func (a *workflowAttempt) StepSleep(_ context.Context, req taskserver.SleepReque
 	return taskserver.PostStepSleep200Response{}, nil
 }
 
-// Wait serves /wait for the invoked and sleep steps a workflow is blocked
-// on. A step resolves if it's already complete, its child has finished, or
-// its wake time has passed; an open one is completed here. If any step
-// resolves the workflow proceeds; otherwise the attempt suspends until one
-// can.
+// StepSignal records a signal step on a channel.
+func (a *workflowAttempt) StepSignal(_ context.Context, req taskserver.SignalRequest) (taskserver.PostStepSignalResponseObject, error) {
+	if a.cancelled() {
+		return taskserver.PostStepSignal409JSONResponse(runCancelled()), nil
+	}
+	if req.StepKey.Seq < 0 || store.ValidateSignalChannel(req.SignalChannel) != nil {
+		return taskserver.PostStepSignal400Response{}, nil
+	}
+
+	// The first writer wins, so a replay keeps the recorded step. Like renderd,
+	// this never suspends: the SDK waits for the signal through /wait.
+	step, _ := a.coordinator.store.StartStep(a.runID, taskserver.StepRecord{
+		StepKey:       req.StepKey,
+		Type:          store.StepTypeSignal,
+		SignalChannel: pointers.From(req.SignalChannel),
+		StartedAt:     a.coordinator.store.Now(),
+	})
+	// The step key may already hold another type of step, or a signal step on
+	// another channel.
+	if step.Type != store.StepTypeSignal || pointers.StringValue(step.SignalChannel) != req.SignalChannel {
+		return taskserver.PostStepSignal400Response{}, nil
+	}
+	return taskserver.PostStepSignal200Response{}, nil
+}
+
+// Wait serves /wait for the invoked, sleep and signal steps a workflow is
+// blocked on. The workflow proceeds if any step resolves, and otherwise the
+// attempt suspends until one can.
 func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequest) (taskserver.PostWaitResponseObject, error) {
 	steps, ok := a.waitSteps(req.Targets)
 	if !ok || validateCompletionBatch(req.CompletionBatch) != nil {
@@ -348,6 +380,8 @@ func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequ
 			if wait.wakeAt == nil || step.WakeAt.Before(*wait.wakeAt) {
 				wait.wakeAt = step.WakeAt
 			}
+		case step.Type == store.StepTypeSignal:
+			wait.signalChannels = append(wait.signalChannels, *step.SignalChannel)
 		default:
 			wait.childRunIDs = append(wait.childRunIDs, *step.ChildRunId)
 		}
@@ -383,21 +417,23 @@ func (a *workflowAttempt) waitSteps(targets []taskserver.WaitTarget) ([]taskserv
 	return steps, true
 }
 
-// waitable reports whether an open step is one /wait can resolve: a sleep,
-// or an invoked step with a known child.
+// waitable reports whether an open step is one /wait can resolve: a sleep, a
+// signal, or an invoked step with a known child.
 func (a *workflowAttempt) waitable(step taskserver.StepRecord) bool {
 	switch step.Type {
 	case store.StepTypeSleep:
 		return step.WakeAt != nil
 	case store.StepTypeInvoke:
 		return step.ChildRunId != nil && a.coordinator.store.GetTaskRun(*step.ChildRunId) != nil
+	case store.StepTypeSignal:
+		return step.SignalChannel != nil
 	}
 	return false
 }
 
-// resolve completes an open invoked step whose child has finished, or an
-// open sleep step whose wake time has passed. Otherwise it returns the step
-// unchanged.
+// resolve completes an open invoked step whose child has finished, an open
+// sleep step whose wake time has passed, or an open signal step with a signal
+// queued on its channel. Otherwise it returns the step unchanged.
 func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time, batch *int32) (taskserver.StepRecord, error) {
 	if step.CompletedAt != nil {
 		return step, nil
@@ -416,8 +452,37 @@ func (a *workflowAttempt) resolve(step taskserver.StepRecord, now time.Time, bat
 			return step, nil
 		}
 		return a.completeInvokeStep(seq, complete, taskErr, batch)
+	case store.StepTypeSignal:
+		return a.completeSignalStep(step, batch)
 	}
 	return step, nil
+}
+
+// completeSignalStep completes an open signal step with the first signal
+// received on its channel, or returns it unchanged when there is none.
+func (a *workflowAttempt) completeSignalStep(step taskserver.StepRecord, batch *int32) (taskserver.StepRecord, error) {
+	// Signals are never consumed, so every step on a channel completes with the
+	// same first signal.
+	received := a.coordinator.signalStore.Pending(a.runID, *step.SignalChannel)
+	if len(received) == 0 {
+		return step, nil
+	}
+	payload := received[0].Payload
+	if payload == nil {
+		payload = json.RawMessage("null")
+	}
+	// Like an invoked task's result, the output is a JSON array holding the
+	// payload, which is null for a signal sent without one.
+	output, err := json.Marshal([]json.RawMessage{payload})
+	if err != nil {
+		return step, err
+	}
+	step, _, err = a.coordinator.store.CompleteStep(a.runID, step.StepKey.Seq, store.StepCompletion{
+		WorkflowAttempt: a.attempt,
+		CompletionBatch: batch,
+		Output:          &output,
+	})
+	return step, err
 }
 
 func (a *workflowAttempt) completeInvokeStep(seq int, complete *taskserver.TaskComplete, taskErr *taskserver.TaskError, batch *int32) (taskserver.StepRecord, error) {
@@ -495,6 +560,14 @@ func (c *Coordinator) pauseWorkflow(taskRun *store.TaskRun, wait suspendSignal) 
 		wakeAt := *wait.wakeAt
 		c.sleepTimer(wakeAt.Sub(c.store.Now()), func() { c.wakeFromSleep(taskRun.ID, wakeAt) })
 	}
+	// A signal may have arrived before the run was paused, in which case
+	// SignalDelivered saw a running run and did nothing.
+	for _, channel := range wait.signalChannels {
+		if len(c.signalStore.Pending(taskRun.ID, channel)) > 0 {
+			c.wake(taskRun.ID)
+			return
+		}
+	}
 	// A child may have finished before the run was paused, in which case
 	// wakeWaitingParent saw a running parent and did nothing.
 	for _, childRunID := range wait.childRunIDs {
@@ -549,6 +622,18 @@ func (c *Coordinator) wake(taskRunID string) {
 	c.clearWait(taskRunID)
 	if _, err := c.launchTask(taskRun); err != nil {
 		fmt.Printf("failed to wake workflow run %s: %s\n", taskRunID, err)
+	}
+}
+
+// SignalDelivered wakes the workflow run paused waiting on channel, if any.
+// Call it after the signal is queued.
+func (c *Coordinator) SignalDelivered(taskRunID, channel string) {
+	taskRun := c.store.GetTaskRun(taskRunID)
+	if taskRun == nil || taskRun.Status != store.TaskRunStatusPaused {
+		return
+	}
+	if wait, ok := c.getWait(taskRunID); ok && slices.Contains(wait.signalChannels, channel) {
+		c.wake(taskRunID)
 	}
 }
 
