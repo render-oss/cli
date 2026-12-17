@@ -31,7 +31,7 @@ func TestCreateOutPreservesPlanningFailureData(t *testing.T) {
   "data": {
     "blueprint": {"id":"exs-example","name":"app","ownerId":"tea-example","status":"created","repo":"https://github.com/acme/app","branch":"main","path":"render.yaml","autoSync":true},
     "planningOutcome": "failed",
-    "sync": {"id":"exe-example","state":"error","commit":{"id":"abc123"},"dashboardUrl":"https://dashboard.render.com/review","rawPlan":{"actions":["create service"]},"requiredManualEnvVars":[]},
+    "sync": {"id":"exe-example","state":"error","commit":{"id":"abc123"},"dashboardUrl":"https://dashboard.render.com/review","plan":null,"rawPlan":{"actions":["create service"]},"requiredManualEnvVars":[]},
     "notices": [{"severity":"error","message":"invalid plan"}]
   },
   "meta": {"next":"fix the errors above, then run \"render blueprints plan exs-example\""}

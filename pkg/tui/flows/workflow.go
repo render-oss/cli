@@ -86,7 +86,7 @@ func (f *Workflow) taskRun(ctx context.Context, input *workflowviews.TaskRunInpu
 		f.deps.StartTask(),
 		"Run",
 		input,
-		workflowviews.NewRunView(ctx, f.deps.WorkflowLoader().CreateTaskRun, input, f.deps.StartTask(), func(j *workflows.TaskRun) tea.Cmd {
+		workflowviews.NewRunView(ctx, f.deps.WorkflowLoader().CreateTaskRun, input, f.deps.StartTask(), func(j *workflows.TaskRunDetails) tea.Cmd {
 			workflowID, err := f.getWorkflowID(ctx, j.TaskId)
 			if err != nil {
 				return command.AddErrToStack(ctx, f.deps.StartTask(), err)

@@ -141,6 +141,7 @@ func (e FlowRunStepStatus) Valid() bool {
 const (
 	FlowRunStepTypeDetached FlowRunStepType = "detached"
 	FlowRunStepTypeInline   FlowRunStepType = "inline"
+	FlowRunStepTypeSignal   FlowRunStepType = "signal"
 	FlowRunStepTypeSleep    FlowRunStepType = "sleep"
 )
 
@@ -150,6 +151,8 @@ func (e FlowRunStepType) Valid() bool {
 	case FlowRunStepTypeDetached:
 		return true
 	case FlowRunStepTypeInline:
+		return true
+	case FlowRunStepTypeSignal:
 		return true
 	case FlowRunStepTypeSleep:
 		return true
@@ -456,7 +459,7 @@ type FlowRunStep struct {
 	ChildTaskRunId *string    `json:"childTaskRunId,omitempty"`
 	CompletedAt    *time.Time `json:"completedAt,omitempty"`
 
-	// Name For inline steps, the function's name. For detached steps, the task's registered name. Omitted for sleep steps.
+	// Name The function, task or signal channel the step refers to. Omitted for steps that have none, such as sleeps.
 	Name *string `json:"name,omitempty"`
 
 	// Seq The step's position in the flow run. Steps are numbered densely in the order the flow started them.
@@ -469,7 +472,7 @@ type FlowRunStep struct {
 	// StepKey The SDK's key for the step.
 	StepKey string `json:"stepKey"`
 
-	// Type The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep.
+	// Type The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep. `signal` waits for a signal sent to the flow run.
 	Type FlowRunStepType `json:"type"`
 
 	// WakeAt For sleep steps, when the sleep ends.
@@ -510,7 +513,7 @@ type FlowRunStepDetails struct {
 	// Input The step's input. For detached steps, the input of the child task run.
 	Input interface{} `json:"input,omitempty"`
 
-	// Name For inline steps, the function's name. For detached steps, the task's registered name. Omitted for sleep steps.
+	// Name The function, task or signal channel the step refers to. Omitted for steps that have none, such as sleeps.
 	Name *string `json:"name,omitempty"`
 
 	// Result The step's result. Present only when the step succeeded; null when the step returned no value.
@@ -526,7 +529,7 @@ type FlowRunStepDetails struct {
 	// StepKey The SDK's key for the step.
 	StepKey string `json:"stepKey"`
 
-	// Type The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep.
+	// Type The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep. `signal` waits for a signal sent to the flow run.
 	Type FlowRunStepType `json:"type"`
 
 	// WakeAt For sleep steps, when the sleep ends.
@@ -536,7 +539,7 @@ type FlowRunStepDetails struct {
 // FlowRunStepStatus `running` until the step records an outcome, then `succeeded` or `failed`.
 type FlowRunStepStatus string
 
-// FlowRunStepType The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep.
+// FlowRunStepType The kind of step. `inline` runs a function inside the flow's process and retries in place. `detached` runs a registered task as its own task run. `sleep` is a durable sleep. `signal` waits for a signal sent to the flow run.
 type FlowRunStepType string
 
 // FlowRunStepsPage defines model for FlowRunStepsPage.
@@ -784,6 +787,9 @@ type WorkflowVersion struct {
 // WorkflowVersionStatus defines model for WorkflowVersionStatus.
 type WorkflowVersionStatus string
 
+// EnvironmentFilterParam defines model for EnvironmentFilterParam.
+type EnvironmentFilterParam = string
+
 // FlowIDFilterParam defines model for FlowIDFilterParam.
 type FlowIDFilterParam = []string
 
@@ -807,6 +813,9 @@ type FlowRunStepSeqParam = int
 
 // FlowSlugFilterParam defines model for FlowSlugFilterParam.
 type FlowSlugFilterParam = []string
+
+// ProjectFilterParam defines model for ProjectFilterParam.
+type ProjectFilterParam = string
 
 // RootTaskRunIDFilterParam defines model for RootTaskRunIDFilterParam.
 type RootTaskRunIDFilterParam = []string

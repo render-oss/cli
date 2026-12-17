@@ -22,7 +22,7 @@ import (
 
 // taskRepo defines the task operations the loader needs (unexported; used for testability).
 type taskRepo interface {
-	RunTask(ctx context.Context, taskID string, input *workflows.TaskData) (*workflows.TaskRun, error)
+	RunTask(ctx context.Context, taskID string, input *workflows.TaskData) (*workflows.TaskRunDetails, error)
 	GetTask(ctx context.Context, id string) (*workflows.Task, error)
 	ListTasks(ctx context.Context, params *client.ListTasksParams) (client.Cursor, []*workflows.Task, error)
 	ListTaskRuns(ctx context.Context, params *client.ListTaskRunsParams) (client.Cursor, []*workflows.TaskRun, error)
@@ -72,7 +72,7 @@ func NewWorkflowLoader(taskRepo *tasks.Repo, flowRepo *flowrun.Repo, workflowSer
 	}
 }
 
-func (t *WorkflowLoader) CreateTaskRun(ctx context.Context, input TaskRunInput) (*workflows.TaskRun, error) {
+func (t *WorkflowLoader) CreateTaskRun(ctx context.Context, input TaskRunInput) (*workflows.TaskRunDetails, error) {
 	inputData, err := unmarshalInputData(input.Input)
 	if err != nil {
 		return nil, err

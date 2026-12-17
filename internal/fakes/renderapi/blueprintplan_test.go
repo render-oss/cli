@@ -16,7 +16,7 @@ func TestFakeRenderServerBlueprintPlan(t *testing.T) {
 		server, c := newServerAndClient(t)
 		blueprint := server.Blueprints.Add(NewBlueprint(bptypes.Blueprint{}))
 
-		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), blueprint.Id)
+		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), blueprint.Id, nil)
 
 		require.NoError(t, err)
 		require.Equal(t, http.StatusCreated, resp.StatusCode())
@@ -29,7 +29,7 @@ func TestFakeRenderServerBlueprintPlan(t *testing.T) {
 	t.Run("returns 404 for an unknown Blueprint", func(t *testing.T) {
 		_, c := newServerAndClient(t)
 
-		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), testids.BlueprintID("unknown"))
+		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), testids.BlueprintID("unknown"), nil)
 
 		require.NoError(t, err)
 		require.Equal(t, http.StatusNotFound, resp.StatusCode())
@@ -43,7 +43,7 @@ func TestFakeRenderServerBlueprintPlan(t *testing.T) {
 		}
 		server.Blueprints.RespondWithBodyForPlan(noChanges)
 
-		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), testids.BlueprintID("unseeded"))
+		resp, err := c.CreateBlueprintSyncWithResponse(context.Background(), testids.BlueprintID("unseeded"), nil)
 
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, resp.StatusCode())

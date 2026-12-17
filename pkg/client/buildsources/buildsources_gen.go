@@ -252,6 +252,30 @@ func (e BuildSourcePATCHGitRuntime) Valid() bool {
 	}
 }
 
+// Defines values for BuildSourceServiceLinkStatus.
+const (
+	Linked                 BuildSourceServiceLinkStatus = "linked"
+	LinkedDeployNotStarted BuildSourceServiceLinkStatus = "linked_deploy_not_started"
+	LinkedDeployQueued     BuildSourceServiceLinkStatus = "linked_deploy_queued"
+	NotLinked              BuildSourceServiceLinkStatus = "not_linked"
+)
+
+// Valid indicates whether the value is a known member of the BuildSourceServiceLinkStatus enum.
+func (e BuildSourceServiceLinkStatus) Valid() bool {
+	switch e {
+	case Linked:
+		return true
+	case LinkedDeployNotStarted:
+		return true
+	case LinkedDeployQueued:
+		return true
+	case NotLinked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Build defines model for build.
 type Build struct {
 	AssetsDeletedAt *time.Time `json:"assetsDeletedAt,omitempty"`
@@ -304,6 +328,11 @@ type BuildFilter struct {
 
 // BuildId defines model for buildId.
 type BuildId = string
+
+// BuildQueuedService defines model for buildQueuedService.
+type BuildQueuedService struct {
+	ServiceId string `json:"serviceId"`
+}
 
 // BuildRun The Render build run that produced this build. Present when the build source is currently build-based. Mutually exclusive with `image`.
 type BuildRun struct {
@@ -399,6 +428,15 @@ type BuildSourceImage struct {
 	RegistryCredentialId *string `json:"registryCredentialId,omitempty"`
 }
 
+// BuildSourceLinkServicesResult defines model for buildSourceLinkServicesResult.
+type BuildSourceLinkServicesResult struct {
+	// Build The build the deploys use, which may be an up-to-date build that was reused. Absent when no deploy started, or the build source is image-based.
+	Build *Build `json:"build,omitempty"`
+
+	// Services One entry per requested service, in request order. A repeated ID has one entry.
+	Services []BuildSourceServiceLinkResult `json:"services"`
+}
+
 // BuildSourcePATCHGit defines model for buildSourcePATCHGit.
 type BuildSourcePATCHGit struct {
 	Branch       *string `json:"branch,omitempty"`
@@ -468,6 +506,35 @@ type BuildSourceServiceLink struct {
 	Name string `json:"name"`
 }
 
+// BuildSourceServiceLinkResult defines model for buildSourceServiceLinkResult.
+type BuildSourceServiceLinkResult struct {
+	// DeployId The deploy the link started. Absent when it started none, or when `status` is `linked_deploy_queued`.
+	DeployId *string `json:"deployId,omitempty"`
+
+	// DeploySkippedReason Why Render skipped the deploy of a service that was to deploy. `status` is then `linked_deploy_not_started`. Absent otherwise.
+	DeploySkippedReason *BuildSkippedServiceReason `json:"deploySkippedReason,omitempty"`
+
+	// Error Why the service is `not_linked`, or why its deploy didn't start. Absent when `linked` or `linked_deploy_queued`.
+	Error     *string `json:"error,omitempty"`
+	ServiceId string  `json:"serviceId"`
+
+	// Status What happened to the service:
+	//
+	// - `linked`: the service is linked. `deployId` is set when the link started a deploy.
+	// - `linked_deploy_queued`: the service is linked, and its deploy waits in the service's queue behind one in progress. `deployId` is absent.
+	// - `linked_deploy_not_started`: the service is linked, but the deploy it was to get didn't start. `error` says why, and `deploySkippedReason` is set when Render skipped the deploy, such as for a suspended service.
+	// - `not_linked`: the service isn't linked. `error` says why.
+	Status BuildSourceServiceLinkStatus `json:"status"`
+}
+
+// BuildSourceServiceLinkStatus What happened to the service:
+//
+// - `linked`: the service is linked. `deployId` is set when the link started a deploy.
+// - `linked_deploy_queued`: the service is linked, and its deploy waits in the service's queue behind one in progress. `deployId` is absent.
+// - `linked_deploy_not_started`: the service is linked, but the deploy it was to get didn't start. `error` says why, and `deploySkippedReason` is set when Render skipped the deploy, such as for a suspended service.
+// - `not_linked`: the service isn't linked. `error` says why.
+type BuildSourceServiceLinkStatus string
+
 // BuildSourceWithCursor defines model for buildSourceWithCursor.
 type BuildSourceWithCursor struct {
 	BuildSource BuildSource `json:"buildSource"`
@@ -495,6 +562,9 @@ type BuildWithDeploys struct {
 
 	// Image Present when the build source is currently image-based. Mutually exclusive with `buildRun`.
 	Image *Image `json:"image,omitempty"`
+
+	// QueuedServices Services in `deploy.serviceScope` whose deploy waits in the service's queue behind a deploy in progress, because the workspace's overlapping deploy policy is Wait. The queued deploy starts when the one in progress ends.
+	QueuedServices []BuildQueuedService `json:"queuedServices"`
 
 	// SkippedServices Services in `deploy.serviceScope` that did not get a deploy, with the reason for each. The build still runs for the other services. For `autodeploy_only`, suspended services are not listed.
 	SkippedServices []BuildSkippedService `json:"skippedServices"`

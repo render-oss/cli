@@ -74,7 +74,7 @@ func TestFakeRenderServerBlueprintCreateEndpoint(t *testing.T) {
 				input := tc.input
 				input.OwnerId = fixture.OwnerId
 
-				resp, err := c.CreateBlueprintWithResponse(context.Background(), input)
+				resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, input)
 				require.NoError(t, err)
 				require.Equal(t, http.StatusCreated, resp.StatusCode())
 
@@ -140,7 +140,7 @@ func TestFakeRenderServerBlueprintCreateQueuedResponses(t *testing.T) {
 		}
 		server.Blueprints.RespondWithBodyForCreate(response)
 
-		resp, err := c.CreateBlueprintWithResponse(context.Background(), body)
+		resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusCreated, resp.StatusCode())
 
@@ -166,13 +166,13 @@ func TestFakeRenderServerBlueprintCreateQueuedResponses(t *testing.T) {
 		}
 
 		for _, response := range responses {
-			resp, err := c.CreateBlueprintWithResponse(context.Background(), body)
+			resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 			require.NoError(t, err)
 			require.Equal(t, http.StatusCreated, resp.StatusCode())
 			require.Equal(t, &response, resp.JSON201)
 		}
 
-		next, err := c.CreateBlueprintWithResponse(context.Background(), body)
+		next, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusCreated, next.StatusCode())
 		require.NotNil(t, next.JSON201)
@@ -198,19 +198,19 @@ func TestFakeRenderServerBlueprintCreateQueuedResponses(t *testing.T) {
 		server.Blueprints.RespondWithBodyForCreate(response)
 		server.Blueprints.RespondWithErrorForCreate(http.StatusConflict, "queued conflict")
 
-		first, err := c.CreateBlueprintWithResponse(context.Background(), body)
+		first, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusCreated, first.StatusCode())
 		require.Equal(t, &response, first.JSON201)
 		require.Equal(t, response.Blueprint, *server.Blueprints.Only(t))
 
-		second, err := c.CreateBlueprintWithResponse(context.Background(), body)
+		second, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusConflict, second.StatusCode())
 		require.NotNil(t, second.JSON409)
 		require.Equal(t, "queued conflict", pointers.StringValue(second.JSON409.Message))
 
-		third, err := c.CreateBlueprintWithResponse(context.Background(), body)
+		third, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusNotFound, third.StatusCode())
 		require.Equal(t, response.Blueprint, *server.Blueprints.Only(t))
@@ -222,7 +222,7 @@ func TestFakeRenderServerBlueprintCreateError(t *testing.T) {
 	message := "A Blueprint already uses this name. Pass a different name."
 	server.Blueprints.RespondWithErrorForCreate(http.StatusConflict, message)
 
-	resp, err := c.CreateBlueprintWithResponse(context.Background(), body)
+	resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusConflict, resp.StatusCode())
 
@@ -274,7 +274,7 @@ func TestFakeRenderServerBlueprintCreateRejectsInvalidRequests(t *testing.T) {
 			input := tc.input
 			input.OwnerId = fixture.OwnerId
 
-			resp, err := c.CreateBlueprintWithResponse(context.Background(), input)
+			resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, input)
 			require.NoError(t, err)
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode())
 			require.NotNil(t, resp.JSON400)
@@ -288,7 +288,7 @@ func TestFakeRenderServerBlueprintCreateRejectsUnknownOwner(t *testing.T) {
 	server, c, body := newBlueprintCreateFixture(t)
 	body.OwnerId = testids.WorkspaceID("missing")
 
-	resp, err := c.CreateBlueprintWithResponse(context.Background(), body)
+	resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusNotFound, resp.StatusCode())
 	require.NotNil(t, resp.JSON404)
@@ -302,7 +302,7 @@ func TestFakeRenderServerBlueprintCreateAcceptsExistingResourceModes(t *testing.
 			server, c, body := newBlueprintCreateFixture(t)
 			body.ExistingResources = &mode
 
-			resp, err := c.CreateBlueprintWithResponse(context.Background(), body)
+			resp, err := c.CreateBlueprintWithResponse(context.Background(), nil, body)
 			require.NoError(t, err)
 			require.Equal(t, http.StatusCreated, resp.StatusCode())
 			require.NotNil(t, resp.JSON201)

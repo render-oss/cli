@@ -70,9 +70,13 @@ const (
 	ChangeWorkspacePrivacyEvent        AuditLogEvent = "ChangeWorkspacePrivacyEvent"
 	CreateBuildSourceEvent             AuditLogEvent = "CreateBuildSourceEvent"
 	CreateCronJobEvent                 AuditLogEvent = "CreateCronJobEvent"
+	CreateCustomDomainEvent            AuditLogEvent = "CreateCustomDomainEvent"
+	CreateDedicatedStaticIPEvent       AuditLogEvent = "CreateDedicatedStaticIPEvent"
 	CreateEnvVarsEvent                 AuditLogEvent = "CreateEnvVarsEvent"
 	CreateEnvironmentEvent             AuditLogEvent = "CreateEnvironmentEvent"
+	CreateEphemeralShellEvent          AuditLogEvent = "CreateEphemeralShellEvent"
 	CreateOrgDomainEvent               AuditLogEvent = "CreateOrgDomainEvent"
+	CreateOrganizationEvent            AuditLogEvent = "CreateOrganizationEvent"
 	CreateOtelIntegrationEvent         AuditLogEvent = "CreateOtelIntegrationEvent"
 	CreatePostgresEvent                AuditLogEvent = "CreatePostgresEvent"
 	CreatePrivateLinkEvent             AuditLogEvent = "CreatePrivateLinkEvent"
@@ -80,6 +84,7 @@ const (
 	CreateRedisEvent                   AuditLogEvent = "CreateRedisEvent"
 	CreateSSOConnectionEvent           AuditLogEvent = "CreateSSOConnectionEvent"
 	CreateSandboxCredentialEvent       AuditLogEvent = "CreateSandboxCredentialEvent"
+	CreateSandboxEvent                 AuditLogEvent = "CreateSandboxEvent"
 	CreateSavedSearchEvent             AuditLogEvent = "CreateSavedSearchEvent"
 	CreateServerDiskEvent              AuditLogEvent = "CreateServerDiskEvent"
 	CreateServerEvent                  AuditLogEvent = "CreateServerEvent"
@@ -87,10 +92,13 @@ const (
 	CreateWorkspaceEvent               AuditLogEvent = "CreateWorkspaceEvent"
 	DeleteBuildSourceEvent             AuditLogEvent = "DeleteBuildSourceEvent"
 	DeleteCronJobEvent                 AuditLogEvent = "DeleteCronJobEvent"
+	DeleteCustomDomainEvent            AuditLogEvent = "DeleteCustomDomainEvent"
+	DeleteDedicatedStaticIPEvent       AuditLogEvent = "DeleteDedicatedStaticIPEvent"
 	DeleteEnvGroupEvent                AuditLogEvent = "DeleteEnvGroupEvent"
 	DeleteEnvVarsEvent                 AuditLogEvent = "DeleteEnvVarsEvent"
 	DeleteEnvironmentEvent             AuditLogEvent = "DeleteEnvironmentEvent"
 	DeleteOrgDomainEvent               AuditLogEvent = "DeleteOrgDomainEvent"
+	DeleteOrganizationEvent            AuditLogEvent = "DeleteOrganizationEvent"
 	DeleteOtelIntegrationEvent         AuditLogEvent = "DeleteOtelIntegrationEvent"
 	DeletePostgresEvent                AuditLogEvent = "DeletePostgresEvent"
 	DeletePrivateLinkEvent             AuditLogEvent = "DeletePrivateLinkEvent"
@@ -117,7 +125,9 @@ const (
 	MaintenanceModeEnabledEvent        AuditLogEvent = "MaintenanceModeEnabledEvent"
 	MaintenanceModeURIUpdatedEvent     AuditLogEvent = "MaintenanceModeURIUpdatedEvent"
 	MoveEnvironmentResourceEvent       AuditLogEvent = "MoveEnvironmentResourceEvent"
+	ProvisionOrganizationAPIToken      AuditLogEvent = "ProvisionOrganizationAPIToken"
 	ProvisionOrganizationSCIMToken     AuditLogEvent = "ProvisionOrganizationSCIMToken"
+	ReleaseClaimedCustomDomainsEvent   AuditLogEvent = "ReleaseClaimedCustomDomainsEvent"
 	RemoveOrgMemberEvent               AuditLogEvent = "RemoveOrgMemberEvent"
 	RemoveUserFromTeamEvent            AuditLogEvent = "RemoveUserFromTeamEvent"
 	RestoreDiskSnapshotEvent           AuditLogEvent = "RestoreDiskSnapshotEvent"
@@ -125,14 +135,19 @@ const (
 	ResumePostgresEvent                AuditLogEvent = "ResumePostgresEvent"
 	ResumeServiceEvent                 AuditLogEvent = "ResumeServiceEvent"
 	RevokeOAuthAccessEvent             AuditLogEvent = "RevokeOAuthAccessEvent"
+	RevokeOrganizationAPIToken         AuditLogEvent = "RevokeOrganizationAPIToken"
 	RevokeOrganizationSCIMToken        AuditLogEvent = "RevokeOrganizationSCIMToken"
 	SignNDAEvent                       AuditLogEvent = "SignNDAEvent"
 	StartShellEvent                    AuditLogEvent = "StartShellEvent"
 	SuspendPostgresEvent               AuditLogEvent = "SuspendPostgresEvent"
 	SuspendServiceEvent                AuditLogEvent = "SuspendServiceEvent"
 	UnlinkBuildSourceEnvGroupEvent     AuditLogEvent = "UnlinkBuildSourceEnvGroupEvent"
+	UpdateAutoDeployEvent              AuditLogEvent = "UpdateAutoDeployEvent"
+	UpdateAutoDeployTriggerEvent       AuditLogEvent = "UpdateAutoDeployTriggerEvent"
 	UpdateBuildSourceEvent             AuditLogEvent = "UpdateBuildSourceEvent"
+	UpdateDedicatedStaticIPEvent       AuditLogEvent = "UpdateDedicatedStaticIPEvent"
 	UpdateEnvVarsEvent                 AuditLogEvent = "UpdateEnvVarsEvent"
+	UpdateEnvironmentIsolatedEvent     AuditLogEvent = "UpdateEnvironmentIsolatedEvent"
 	UpdateIPAllowListEvent             AuditLogEvent = "UpdateIPAllowListEvent"
 	UpdateOrgPaymentMethodEvent        AuditLogEvent = "UpdateOrgPaymentMethodEvent"
 	UpdateOtelIntegrationEvent         AuditLogEvent = "UpdateOtelIntegrationEvent"
@@ -182,11 +197,19 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case CreateCronJobEvent:
 		return true
+	case CreateCustomDomainEvent:
+		return true
+	case CreateDedicatedStaticIPEvent:
+		return true
 	case CreateEnvVarsEvent:
 		return true
 	case CreateEnvironmentEvent:
 		return true
+	case CreateEphemeralShellEvent:
+		return true
 	case CreateOrgDomainEvent:
+		return true
+	case CreateOrganizationEvent:
 		return true
 	case CreateOtelIntegrationEvent:
 		return true
@@ -202,6 +225,8 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case CreateSandboxCredentialEvent:
 		return true
+	case CreateSandboxEvent:
+		return true
 	case CreateSavedSearchEvent:
 		return true
 	case CreateServerDiskEvent:
@@ -216,6 +241,10 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case DeleteCronJobEvent:
 		return true
+	case DeleteCustomDomainEvent:
+		return true
+	case DeleteDedicatedStaticIPEvent:
+		return true
 	case DeleteEnvGroupEvent:
 		return true
 	case DeleteEnvVarsEvent:
@@ -223,6 +252,8 @@ func (e AuditLogEvent) Valid() bool {
 	case DeleteEnvironmentEvent:
 		return true
 	case DeleteOrgDomainEvent:
+		return true
+	case DeleteOrganizationEvent:
 		return true
 	case DeleteOtelIntegrationEvent:
 		return true
@@ -276,7 +307,11 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case MoveEnvironmentResourceEvent:
 		return true
+	case ProvisionOrganizationAPIToken:
+		return true
 	case ProvisionOrganizationSCIMToken:
+		return true
+	case ReleaseClaimedCustomDomainsEvent:
 		return true
 	case RemoveOrgMemberEvent:
 		return true
@@ -292,6 +327,8 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case RevokeOAuthAccessEvent:
 		return true
+	case RevokeOrganizationAPIToken:
+		return true
 	case RevokeOrganizationSCIMToken:
 		return true
 	case SignNDAEvent:
@@ -304,9 +341,17 @@ func (e AuditLogEvent) Valid() bool {
 		return true
 	case UnlinkBuildSourceEnvGroupEvent:
 		return true
+	case UpdateAutoDeployEvent:
+		return true
+	case UpdateAutoDeployTriggerEvent:
+		return true
 	case UpdateBuildSourceEvent:
 		return true
+	case UpdateDedicatedStaticIPEvent:
+		return true
 	case UpdateEnvVarsEvent:
+		return true
+	case UpdateEnvironmentIsolatedEvent:
 		return true
 	case UpdateIPAllowListEvent:
 		return true
@@ -1564,33 +1609,6 @@ func (e ListLogsValuesParamsLabel) Valid() bool {
 	}
 }
 
-// Defines values for GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource.
-const (
-	Http        GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource = "http"
-	Nat         GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource = "nat"
-	Privatelink GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource = "privatelink"
-	Total       GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource = "total"
-	Websocket   GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource = "websocket"
-)
-
-// Valid indicates whether the value is a known member of the GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource enum.
-func (e GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource) Valid() bool {
-	switch e {
-	case Http:
-		return true
-	case Nat:
-		return true
-	case Privatelink:
-		return true
-	case Total:
-		return true
-	case Websocket:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListPostgresParamsSuspended.
 const (
 	ListPostgresParamsSuspendedNotSuspended ListPostgresParamsSuspended = "not_suspended"
@@ -2244,6 +2262,12 @@ type EnvGroupPOSTInput struct {
 	ServiceIds    *[]string                       `json:"serviceIds,omitempty"`
 }
 
+// EnvGroupWithCursor defines model for envGroupWithCursor.
+type EnvGroupWithCursor struct {
+	Cursor   Cursor       `json:"cursor"`
+	EnvGroup EnvGroupMeta `json:"envGroup"`
+}
+
 // EnvSpecificDetails defines model for envSpecificDetails.
 type EnvSpecificDetails struct {
 	union json.RawMessage
@@ -2301,6 +2325,7 @@ type Environment struct {
 
 // EnvironmentPATCHInput defines model for environmentPATCHInput.
 type EnvironmentPATCHInput struct {
+	// IpAllowList IP allow list for this environment. Available to Enterprise and Scale workspaces.
 	IpAllowList *[]CidrBlockAndDescription `json:"ipAllowList,omitempty"`
 	Name        *string                    `json:"name,omitempty"`
 
@@ -2313,6 +2338,7 @@ type EnvironmentPATCHInput struct {
 
 // EnvironmentPOSTInput defines model for environmentPOSTInput.
 type EnvironmentPOSTInput struct {
+	// IpAllowList IP allow list for this environment. Available to Enterprise and Scale workspaces.
 	IpAllowList *[]CidrBlockAndDescription `json:"ipAllowList,omitempty"`
 	Name        string                     `json:"name"`
 
@@ -2674,6 +2700,8 @@ type Postgres struct {
 	Name                    string                    `json:"name"`
 	Owner                   Owner                     `json:"owner"`
 
+	// PasswordEncryption Configured default for future password changes. Existing role passwords may use a different format.
+	PasswordEncryption *string                     `json:"passwordEncryption,omitempty"`
 	Plan               externalRef16.PostgresPlans `json:"plan"`
 	PrimaryPostgresID  *string                     `json:"primaryPostgresID,omitempty"`
 	ReadReplicas       ReadReplicas                `json:"readReplicas"`
@@ -2728,6 +2756,8 @@ type PostgresDetail struct {
 	Owner                   Owner                         `json:"owner"`
 	ParameterOverrides      *PostgresParameterOverrides   `json:"parameterOverrides,omitempty"`
 
+	// PasswordEncryption Configured default for future password changes. Existing role passwords may use a different format.
+	PasswordEncryption *string                     `json:"passwordEncryption,omitempty"`
 	Plan               externalRef16.PostgresPlans `json:"plan"`
 	PrimaryPostgresID  *string                     `json:"primaryPostgresID,omitempty"`
 	ReadReplicas       ReadReplicas                `json:"readReplicas"`
@@ -2761,14 +2791,17 @@ type PostgresPATCHInput struct {
 	DatadogSite *string `json:"datadogSite,omitempty"`
 
 	// DiskSizeGB The number of gigabytes of disk space to allocate for the database
-	DiskSizeGB             *int                         `json:"diskSizeGB,omitempty"`
-	EnableDiskAutoscaling  *bool                        `json:"enableDiskAutoscaling,omitempty"`
-	EnableHighAvailability *bool                        `json:"enableHighAvailability,omitempty"`
-	IpAllowList            *[]CidrBlockAndDescription   `json:"ipAllowList,omitempty"`
-	Name                   *string                      `json:"name,omitempty"`
-	ParameterOverrides     *PostgresParameterOverrides  `json:"parameterOverrides,omitempty"`
-	Plan                   *externalRef16.PostgresPlans `json:"plan,omitempty"`
-	ReadReplicas           *ReadReplicasInput           `json:"readReplicas,omitempty"`
+	DiskSizeGB             *int                        `json:"diskSizeGB,omitempty"`
+	EnableDiskAutoscaling  *bool                       `json:"enableDiskAutoscaling,omitempty"`
+	EnableHighAvailability *bool                       `json:"enableHighAvailability,omitempty"`
+	IpAllowList            *[]CidrBlockAndDescription  `json:"ipAllowList,omitempty"`
+	Name                   *string                     `json:"name,omitempty"`
+	ParameterOverrides     *PostgresParameterOverrides `json:"parameterOverrides,omitempty"`
+
+	// PasswordEncryption Switch the default for future password changes to SCRAM. Runs immediate maintenance on the primary and its read replicas.
+	PasswordEncryption *string                      `json:"passwordEncryption,omitempty"`
+	Plan               *externalRef16.PostgresPlans `json:"plan,omitempty"`
+	ReadReplicas       *ReadReplicasInput           `json:"readReplicas,omitempty"`
 }
 
 // PostgresPOSTInput Input for creating a database
@@ -2979,6 +3012,7 @@ type ProjectPATCHInput struct {
 
 // ProjectPOSTEnvironmentInput defines model for projectPOSTEnvironmentInput.
 type ProjectPOSTEnvironmentInput struct {
+	// IpAllowList IP allow list for this environment. Available to Enterprise and Scale workspaces.
 	IpAllowList *[]CidrBlockAndDescription `json:"ipAllowList,omitempty"`
 	Name        string                     `json:"name"`
 
@@ -3398,6 +3432,14 @@ type ServiceEventWithCursor struct {
 type ServiceInstance struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Id        string    `json:"id"`
+
+	// Ready Whether the instance is passing its readiness checks.
+	Ready *bool `json:"ready,omitempty"`
+
+	// Status The instance's state. One of `PENDING`, `RUNNING`, `SUCCEEDED`, `FAILED` or `UNKNOWN`.
+	//
+	// Example: RUNNING
+	Status *string `json:"status,omitempty"`
 }
 
 // ServiceList defines model for serviceList.
@@ -3957,6 +3999,12 @@ type ListBlueprintsParams struct {
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// CreateBlueprintParams defines parameters for CreateBlueprint.
+type CreateBlueprintParams struct {
+	// IncludePlan Populate the Sync's structured `plan`. This temporary parameter will be removed once `plan` is ready.
+	IncludePlan *externalRef2.IncludePlan `form:"includePlan,omitempty" json:"includePlan,omitempty"`
+}
+
 // ListBlueprintSyncsParams defines parameters for ListBlueprintSyncs.
 type ListBlueprintSyncsParams struct {
 	// Cursor The position in the result list to start from when fetching paginated results. For details, see [Pagination](https://api-docs.render.com/reference/pagination).
@@ -3964,6 +4012,12 @@ type ListBlueprintSyncsParams struct {
 
 	// Limit The maximum number of items to return. For details, see [Pagination](https://api-docs.render.com/reference/pagination).
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateBlueprintSyncParams defines parameters for CreateBlueprintSync.
+type CreateBlueprintSyncParams struct {
+	// IncludePlan Populate the Sync's structured `plan`. This temporary parameter will be removed once `plan` is ready.
+	IncludePlan *externalRef2.IncludePlan `form:"includePlan,omitempty" json:"includePlan,omitempty"`
 }
 
 // ListBuildSourcesParams defines parameters for ListBuildSources.
@@ -4009,8 +4063,19 @@ type ListBuildsInBuildSourceParams struct {
 // TriggerBuildSourceBuildJSONBody defines parameters for TriggerBuildSourceBuild.
 type TriggerBuildSourceBuildJSONBody struct {
 	// ClearCache If `clear`, Render clears the build source's build cache before building. This can be useful if you're experiencing issues with your build.
-	ClearCache *externalRef3.BuildClearCache  `json:"clearCache,omitempty"`
-	Deploy     *externalRef3.BuildDeployInput `json:"deploy,omitempty"`
+	ClearCache *externalRef3.BuildClearCache `json:"clearCache,omitempty"`
+
+	// CommitId The SHA (or Git ref) of a specific commit in the build source's
+	// repository to build. Defaults to the latest commit on the build
+	// source's branch.
+	//
+	// Requires `deploy.serviceScope` to be `none` or `custom`.
+	//
+	// If `commitId` is not the current `HEAD` of the build source's
+	// branch, autodeploy is turned off for each service that receives
+	// a deploy from this build.
+	CommitId *string                        `json:"commitId,omitempty"`
+	Deploy   *externalRef3.BuildDeployInput `json:"deploy,omitempty"`
 }
 
 // GetEnvVarsForBuildSourceParams defines parameters for GetEnvVarsForBuildSource.
@@ -4037,6 +4102,14 @@ type UpdateSecretFilesForBuildSourceJSONBody = []externalRef6.SecretFileInput
 // AddOrUpdateBuildSourceSecretFileJSONBody defines parameters for AddOrUpdateBuildSourceSecretFile.
 type AddOrUpdateBuildSourceSecretFileJSONBody struct {
 	Content *string `json:"content,omitempty"`
+}
+
+// LinkServicesToBuildSourceJSONBody defines parameters for LinkServicesToBuildSource.
+type LinkServicesToBuildSourceJSONBody struct {
+	Deploy *externalRef3.BuildDeployInput `json:"deploy,omitempty"`
+
+	// ServiceIds IDs of the services to link. You must be authorized to update each service.
+	ServiceIds []string `json:"serviceIds"`
 }
 
 // ListDedicatedIpsParams defines parameters for ListDedicatedIps.
@@ -4585,9 +4658,6 @@ type GetBandwidthSourcesParams struct {
 	Region *externalRef14.RegionQueryParam `form:"region,omitempty" json:"region,omitempty"`
 }
 
-// GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource defines parameters for GetBandwidthSources.
-type GetBandwidthSources200JSONResponseBodyDataLabelsTrafficSource string
-
 // GetCpuParams defines parameters for GetCpu.
 type GetCpuParams struct {
 	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
@@ -4804,15 +4874,6 @@ type ListHttpFilterValuesParams struct {
 
 // ListPathFilterValuesParams defines parameters for ListPathFilterValues.
 type ListPathFilterValuesParams struct {
-	// StartTime Epoch/Unix timestamp of start of time range to return. Defaults to `now() - 1 hour`.
-	StartTime *StartTimeParam `form:"startTime,omitempty" json:"startTime,omitempty"`
-
-	// EndTime Epoch/Unix timestamp of end of time range to return. Defaults to `now()`.
-	EndTime *EndTimeParam `form:"endTime,omitempty" json:"endTime,omitempty"`
-
-	// ResolutionSeconds The resolution of the returned data
-	ResolutionSeconds *externalRef14.ResolutionParam `form:"resolutionSeconds,omitempty" json:"resolutionSeconds,omitempty"`
-
 	// Resource Service ID to query. When multiple service ids are provided, they are ORed together
 	Resource *externalRef14.ServiceResourceQueryParam `form:"resource,omitempty" json:"resource,omitempty"`
 
@@ -5937,6 +5998,15 @@ type ListTaskRunsParams struct {
 
 	// WorkflowId An array of workflow IDs
 	WorkflowId *externalRef21.WorkflowIDFilterParam `form:"workflowId,omitempty" json:"workflowId,omitempty"`
+
+	// Project The ID of a project. Returns only task runs from workflows in this project.
+	Project *externalRef21.ProjectFilterParam `form:"project,omitempty" json:"project,omitempty"`
+
+	// Environment The ID of an environment. Returns only task runs from workflows in this environment.
+	Environment *externalRef21.EnvironmentFilterParam `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Region The region to query when querying by `project` or `environment`. Required when the project's or environment's resources are in more than one region
+	Region *externalRef14.RegionQueryParam `form:"region,omitempty" json:"region,omitempty"`
 }
 
 // StreamTaskRunsEventsParams defines parameters for StreamTaskRunsEvents.
@@ -6070,6 +6140,9 @@ type UpdateSecretFilesForBuildSourceJSONRequestBody = UpdateSecretFilesForBuildS
 
 // AddOrUpdateBuildSourceSecretFileJSONRequestBody defines body for AddOrUpdateBuildSourceSecretFile for application/json ContentType.
 type AddOrUpdateBuildSourceSecretFileJSONRequestBody AddOrUpdateBuildSourceSecretFileJSONBody
+
+// LinkServicesToBuildSourceJSONRequestBody defines body for LinkServicesToBuildSource for application/json ContentType.
+type LinkServicesToBuildSourceJSONRequestBody LinkServicesToBuildSourceJSONBody
 
 // CreateCliTelemetryEventJSONRequestBody defines body for CreateCliTelemetryEvent for application/json ContentType.
 type CreateCliTelemetryEventJSONRequestBody = externalRef4.CliTelemetryEventPOSTInput

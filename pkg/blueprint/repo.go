@@ -50,7 +50,7 @@ func (r *Repo) listPage(ctx context.Context, params *client.ListBlueprintsParams
 // Create returns the API result, including a saved Blueprint when planning fails.
 // The request must include the workspace's OwnerId.
 func (r *Repo) Create(ctx context.Context, body bptypes.CreateBlueprintRequest) (*bptypes.CreateBlueprintResponse, error) {
-	resp, err := r.client.CreateBlueprintWithResponse(ctx, body)
+	resp, err := r.client.CreateBlueprintWithResponse(ctx, nil, body)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (r *Repo) Approve(ctx context.Context, blueprintID string, body bptypes.App
 // Plan plans a new sync from the Blueprint's branch and path. The result
 // includes failed planning attempts and plans that needed no changes.
 func (r *Repo) Plan(ctx context.Context, blueprintID string) (*bptypes.CreateBlueprintSyncResponse, error) {
-	resp, err := r.client.CreateBlueprintSyncWithResponse(ctx, blueprintID)
+	resp, err := r.client.CreateBlueprintSyncWithResponse(ctx, blueprintID, nil)
 	if err != nil {
 		return nil, err
 	}

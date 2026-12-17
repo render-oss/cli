@@ -15,5 +15,7 @@ func SandboxPlanValues() []SandboxPlan {
 		SandboxPlan("2c-4g"),
 		SandboxPlan("4c-8g"),
 		SandboxPlan("8c-16g"),
+		SandboxPlan("16c-32g"),
+		SandboxPlan("32c-64g"),
 	}
 }

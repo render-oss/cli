@@ -24,10 +24,10 @@ import (
 // mockTaskRepo implements taskRepo for testing.
 type mockTaskRepo struct {
 	listTasksFn func(ctx context.Context, params *client.ListTasksParams) (client.Cursor, []*wfclient.Task, error)
-	runTaskFn   func(context.Context, string, *wfclient.TaskData) (*wfclient.TaskRun, error)
+	runTaskFn   func(context.Context, string, *wfclient.TaskData) (*wfclient.TaskRunDetails, error)
 }
 
-func (m *mockTaskRepo) RunTask(ctx context.Context, slug string, input *wfclient.TaskData) (*wfclient.TaskRun, error) {
+func (m *mockTaskRepo) RunTask(ctx context.Context, slug string, input *wfclient.TaskData) (*wfclient.TaskRunDetails, error) {
 	if m.runTaskFn != nil {
 		return m.runTaskFn(ctx, slug, input)
 	}
@@ -125,9 +125,9 @@ func TestCreateTaskRunErrorGuidance(t *testing.T) {
 		{name: "success"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			expectedRun := &wfclient.TaskRun{Id: "trn-created"}
+			expectedRun := &wfclient.TaskRunDetails{Id: "trn-created"}
 			loader := &WorkflowLoader{taskRepo: &mockTaskRepo{
-				runTaskFn: func(_ context.Context, slug string, input *wfclient.TaskData) (*wfclient.TaskRun, error) {
+				runTaskFn: func(_ context.Context, slug string, input *wfclient.TaskData) (*wfclient.TaskRunDetails, error) {
 					require.Equal(t, "missing/my-task", slug)
 					require.NotNil(t, input)
 					if tc.err != nil {

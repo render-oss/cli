@@ -51,7 +51,7 @@ type GitCredentials struct {
 type HostedRepo struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// DeleteAt When the repo will be deleted. Set only while it's inactive.
+	// DeleteAt When the repo will be deleted. Set only while it's inactive and that time hasn't passed.
 	DeleteAt *time.Time `json:"deleteAt,omitempty"`
 
 	// Id Example: hrp-d04m9b1r0fns73ckp94f

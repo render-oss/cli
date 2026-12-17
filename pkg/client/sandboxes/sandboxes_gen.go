@@ -177,13 +177,15 @@ func (e SandboxNetworkPolicyType) Valid() bool {
 
 // Defines values for SandboxPlan.
 const (
-	Pro              SandboxPlan = "pro"
-	SandboxPlan1c2g  SandboxPlan = "1c-2g"
-	SandboxPlan2c4g  SandboxPlan = "2c-4g"
-	SandboxPlan4c8g  SandboxPlan = "4c-8g"
-	SandboxPlan8c16g SandboxPlan = "8c-16g"
-	Standard         SandboxPlan = "standard"
-	Starter          SandboxPlan = "starter"
+	Pro               SandboxPlan = "pro"
+	SandboxPlan16c32g SandboxPlan = "16c-32g"
+	SandboxPlan1c2g   SandboxPlan = "1c-2g"
+	SandboxPlan2c4g   SandboxPlan = "2c-4g"
+	SandboxPlan32c64g SandboxPlan = "32c-64g"
+	SandboxPlan4c8g   SandboxPlan = "4c-8g"
+	SandboxPlan8c16g  SandboxPlan = "8c-16g"
+	Standard          SandboxPlan = "standard"
+	Starter           SandboxPlan = "starter"
 )
 
 // Valid indicates whether the value is a known member of the SandboxPlan enum.
@@ -191,9 +193,13 @@ func (e SandboxPlan) Valid() bool {
 	switch e {
 	case Pro:
 		return true
+	case SandboxPlan16c32g:
+		return true
 	case SandboxPlan1c2g:
 		return true
 	case SandboxPlan2c4g:
+		return true
+	case SandboxPlan32c64g:
 		return true
 	case SandboxPlan4c8g:
 		return true
@@ -663,6 +669,11 @@ type SandboxCredentialVersion struct {
 
 // SandboxDetailResponse defines model for sandboxDetailResponse.
 type SandboxDetailResponse struct {
+	// ConnectHost The host that the connect endpoints return for future operations.
+	//
+	// Example: sbx-1cd4gcph1rs3idesc73a2b2mg.oregon.sandbox.onrender.com
+	ConnectHost *string `json:"connectHost,omitempty"`
+
 	// CreatedAt The timestamp when the sandbox was created, in ISO 8601 format.
 	//
 	// Example: 2026-04-01T18:30:00Z
@@ -888,7 +899,7 @@ type SandboxPOST struct {
 	// SandboxGroupId The ID of the sandbox group to create the sandbox in. Defaults to the workspace's default group.
 	SandboxGroupId *SandboxGroupId `json:"sandboxGroupId,omitempty"`
 
-	// SharedFilesystems Shared filesystems to mount in the sandbox. At most one is supported.
+	// SharedFilesystems Shared filesystems to mount in the sandbox. Each shared filesystem may appear once, and no mount path may equal or lie inside another.
 	SharedFilesystems *[]SandboxSharedFilesystem `json:"sharedFilesystems,omitempty"`
 
 	// SnapshotId The ID of the snapshot to create the sandbox from instead of the base image. The snapshot must be `available` and belong to the same sandbox group. For a `runtime` snapshot, `plan` must match the snapshot's plan. The new sandbox inherits the source sandbox's network policy, timeout, and idle timeout. Provide `networkPolicy`, `timeoutSeconds`, or `idleTimeoutSeconds` to override these settings.

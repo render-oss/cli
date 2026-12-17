@@ -7,8 +7,10 @@
 package client
 
 import (
+	"encoding/json"
 	"time"
 
+	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -24,6 +26,81 @@ func (e BlueprintNoticeSeverity) Valid() bool {
 	case BlueprintNoticeSeverityError:
 		return true
 	case BlueprintNoticeSeverityWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlueprintPlanAdoptResourceType.
+const (
+	AdoptResource BlueprintPlanAdoptResourceType = "AdoptResource"
+)
+
+// Valid indicates whether the value is a known member of the BlueprintPlanAdoptResourceType enum.
+func (e BlueprintPlanAdoptResourceType) Valid() bool {
+	switch e {
+	case AdoptResource:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlueprintPlanChangeListType.
+const (
+	ChangeList BlueprintPlanChangeListType = "ChangeList"
+)
+
+// Valid indicates whether the value is a known member of the BlueprintPlanChangeListType enum.
+func (e BlueprintPlanChangeListType) Valid() bool {
+	switch e {
+	case ChangeList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlueprintPlanChangeMapType.
+const (
+	ChangeMap BlueprintPlanChangeMapType = "ChangeMap"
+)
+
+// Valid indicates whether the value is a known member of the BlueprintPlanChangeMapType enum.
+func (e BlueprintPlanChangeMapType) Valid() bool {
+	switch e {
+	case ChangeMap:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlueprintPlanChangeSettingsType.
+const (
+	ChangeSettings BlueprintPlanChangeSettingsType = "ChangeSettings"
+)
+
+// Valid indicates whether the value is a known member of the BlueprintPlanChangeSettingsType enum.
+func (e BlueprintPlanChangeSettingsType) Valid() bool {
+	switch e {
+	case ChangeSettings:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BlueprintPlanCreateResourceType.
+const (
+	CreateResource BlueprintPlanCreateResourceType = "CreateResource"
+)
+
+// Valid indicates whether the value is a known member of the BlueprintPlanCreateResourceType enum.
+func (e BlueprintPlanCreateResourceType) Valid() bool {
+	switch e {
+	case CreateResource:
 		return true
 	default:
 		return false
@@ -316,6 +393,200 @@ type BlueprintPATCH struct {
 // Example: render.yaml
 type BlueprintPath = string
 
+// BlueprintPlan What a Sync does, as actions on resources. The plan describes what the Sync changes, not what it leaves alone:
+// a resource or setting absent from the plan may be unchanged, or not managed by the Blueprint at all.
+//
+// This is the most volatile part of the response: its shape may change.
+//
+// Anything a person reads is a labeled value, `{"value": ..., "label": ...}`. Match on `value`, and show `label`,
+// or `value` when there is no label. Resource types, change types, value types, Blueprint fields and hidden reasons
+// are open sets: clients must handle values they don't know, by showing the label, or the value when it has no label.
+type BlueprintPlan struct {
+	// Actions One action per step of the Sync, in the order the Sync runs them. An action has no ID: identify it by its index.
+	Actions []BlueprintPlanAction `json:"actions"`
+}
+
+// BlueprintPlanAction One step of the Sync, represented as changes to be applied to a target resource.
+type BlueprintPlanAction struct {
+	Changes []BlueprintPlanChange `json:"changes"`
+
+	// Target A resource, identified by its type and name.
+	Target BlueprintPlanResourceRef `json:"target"`
+}
+
+// BlueprintPlanAdoptResource An existing resource comes under management by this Blueprint. It sets no value.
+type BlueprintPlanAdoptResource struct {
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef      `json:"target,omitempty"`
+	Type   BlueprintPlanAdoptResourceType `json:"type"`
+}
+
+// BlueprintPlanAdoptResourceType defines model for BlueprintPlanAdoptResource.Type.
+type BlueprintPlanAdoptResourceType string
+
+// BlueprintPlanBefore The old value. Clients must tell a null `before` from a missing one:
+// - Left out: the plan makes no claim about the old value.
+// - `null`: there was no value, so the setting or item is added.
+// - A literal holding null: the value was explicitly null, which is not the same as no value.
+// - Any other value: the old value.
+type BlueprintPlanBefore = BlueprintPlanValue
+
+// BlueprintPlanChange One thing an action does to its target. Every change satisfies `blueprintPlanChangeBase`, and a change of a known
+// `type` also satisfies the schema for that type. Use `type` to tell which kind of change it is.
+type BlueprintPlanChange struct {
+	union json.RawMessage
+}
+
+// BlueprintPlanChangeBase The properties every change has, whatever its type.
+type BlueprintPlanChangeBase struct {
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef `json:"target,omitempty"`
+
+	// Type The change type. This is an open set: clients must handle types they don't know about. Known values:
+	// `CreateResource`, `AdoptResource`, `ChangeSettings`, `ChangeList`, `ChangeMap`.
+	Type string `json:"type"`
+}
+
+// BlueprintPlanChangeList Adds items to a list associated with the target, such as its custom domains or linked env groups.
+// Items the change doesn't name are left as they are.
+type BlueprintPlanChangeList struct {
+	Added []BlueprintPlanValue `json:"added"`
+
+	// BlueprintField The Blueprint field that holds the list, labeled with the plural noun for its items, such as `domains`,
+	// labeled "custom domains". `[]` means the items of a list, as in `envVars[].fromGroup`. This is an open set.
+	BlueprintField BlueprintPlanLabeledString `json:"blueprintField"`
+
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef   `json:"target,omitempty"`
+	Type   BlueprintPlanChangeListType `json:"type"`
+}
+
+// BlueprintPlanChangeListType defines model for BlueprintPlanChangeList.Type.
+type BlueprintPlanChangeListType string
+
+// BlueprintPlanChangeMap Adds or updates items of a map associated with the target, such as its env vars.
+// Items the change doesn't name are left as they are.
+type BlueprintPlanChangeMap struct {
+	// BlueprintField The Blueprint field that holds the map, labeled with the plural noun for its items, such as `envVars`,
+	// labeled "env vars". This is an open set.
+	BlueprintField BlueprintPlanLabeledString `json:"blueprintField"`
+
+	// Entries The items, in plan order. A key can repeat.
+	Entries []BlueprintPlanMapEntry `json:"entries"`
+
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef  `json:"target,omitempty"`
+	Type   BlueprintPlanChangeMapType `json:"type"`
+}
+
+// BlueprintPlanChangeMapType defines model for BlueprintPlanChangeMap.Type.
+type BlueprintPlanChangeMapType string
+
+// BlueprintPlanChangeSettings Sets or updates settings of the target.
+type BlueprintPlanChangeSettings struct {
+	// Settings The settings, in plan order. A Blueprint field can repeat.
+	Settings []BlueprintPlanSettingChange `json:"settings"`
+
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef       `json:"target,omitempty"`
+	Type   BlueprintPlanChangeSettingsType `json:"type"`
+}
+
+// BlueprintPlanChangeSettingsType defines model for BlueprintPlanChangeSettings.Type.
+type BlueprintPlanChangeSettingsType string
+
+// BlueprintPlanCreateResource The action's target is created. It sets no value itself: the created resource's initial settings and collection
+// items are their own changes on the same action, with a null `before`.
+type BlueprintPlanCreateResource struct {
+	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
+	// target the read replica of that database.
+	Target *BlueprintPlanResourceRef       `json:"target,omitempty"`
+	Type   BlueprintPlanCreateResourceType `json:"type"`
+}
+
+// BlueprintPlanCreateResourceType defines model for BlueprintPlanCreateResource.Type.
+type BlueprintPlanCreateResourceType string
+
+// BlueprintPlanLabeledString A value and how it reads for a person. Programmatic clients can match on `value`, which is more stable. `label` is user-facing wording that may change. Label is omitted when it would be identical to value.
+type BlueprintPlanLabeledString struct {
+	Label *string `json:"label,omitempty"`
+	Value string  `json:"value"`
+}
+
+// BlueprintPlanMapEntry One map item's before and after.
+type BlueprintPlanMapEntry struct {
+	// After One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
+	// that reads as itself, so a client that doesn't know a value's type can show its label.
+	After BlueprintPlanValue `json:"after"`
+
+	// Before The old value. Clients must tell a null `before` from a missing one:
+	// - Left out: the plan makes no claim about the old value.
+	// - `null`: there was no value, so the setting or item is added.
+	// - A literal holding null: the value was explicitly null, which is not the same as no value.
+	// - Any other value: the old value.
+	Before *BlueprintPlanBefore `json:"before,omitempty"`
+	Key    string               `json:"key"`
+}
+
+// BlueprintPlanResourceRef A resource, identified by its type and name.
+type BlueprintPlanResourceRef struct {
+	// Name The resource's name.
+	Name *string `json:"name,omitempty"`
+
+	// Project The name of the project an `environment` belongs to. Left out for other types.
+	Project *string `json:"project,omitempty"`
+
+	// Type The type of resource, in the terms a Blueprint author uses, such as `{"value": "webService", "label": "web service"}`.
+	// This is an open set: clients must handle types they don't know about. Known values:
+	// `webService`, `privateService`, `backgroundWorker`, `cronJob`, `staticSite`, `workflow`, `keyValue`, `postgres`,
+	// `envGroup`, `project`, `environment`, `buildSource`, `blueprint`.
+	Type BlueprintPlanLabeledString `json:"type"`
+}
+
+// BlueprintPlanSettingChange One setting's before and after.
+type BlueprintPlanSettingChange struct {
+	// After One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
+	// that reads as itself, so a client that doesn't know a value's type can show its label.
+	After BlueprintPlanValue `json:"after"`
+
+	// Before The old value. Clients must tell a null `before` from a missing one:
+	// - Left out: the plan makes no claim about the old value.
+	// - `null`: there was no value, so the setting or item is added.
+	// - A literal holding null: the value was explicitly null, which is not the same as no value.
+	// - Any other value: the old value.
+	Before *BlueprintPlanBefore `json:"before,omitempty"`
+
+	// BlueprintField The setting, as a key path into the target's Blueprint entry, such as `numInstances`, labeled "instance count".
+	// Dots separate nested keys, as in `previews.generation`. This is an open set.
+	BlueprintField BlueprintPlanLabeledString `json:"blueprintField"`
+}
+
+// BlueprintPlanValue One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
+// that reads as itself, so a client that doesn't know a value's type can show its label.
+type BlueprintPlanValue struct {
+	Data struct {
+		// Label How the value reads for a person.
+		Label *string `json:"label,omitempty"`
+
+		// Value The value. Its shape depends on `type`.
+		Value interface{} `json:"value"`
+	} `json:"data"`
+
+	// Type What `data.value` holds. This is an open set: clients must handle types they don't know about. Known values:
+	// - `literal`: the value itself, as any JSON. A null literal on an `after` means the setting ends up with no value.
+	// - `resource`: a `blueprintPlanResourceRef`.
+	// - `hidden`: a value exists but isn't shown. `data.value` says why: `redacted` for a value that is never shown,
+	//   such as every env var value, including literal values from the Blueprint file; or `pending` for a value that
+	//   exists only once the Sync runs, because it is read from another resource.
+	//   Clients must treat a reason they don't know as "a value exists but isn't shown".
+	Type string `json:"type"`
+}
+
 // BlueprintSource defines model for blueprintSource.
 type BlueprintSource struct {
 	// Branch Branch to read. Defaults to the repository default branch.
@@ -478,8 +749,13 @@ type SyncWithPlan struct {
 	// Id Example: exe-cph1rs3idesc73a2b2mg
 	Id SyncId `json:"id"`
 
+	// Plan The actions this Sync would perform on resources.
+	// Null unless `includePlan=true` and a plan is available.
+	// This is the most volatile field in the response: its shape is under development and will change.
+	Plan *BlueprintPlan `json:"plan"`
+
 	// RawPlan Internal plan output with environment variable values replaced by `[REDACTED]`.
-	// This is not a stable contract and will be removed when the structured `plan` field ships.
+	// This is not a stable contract. It will be removed once clients read the structured `plan` field instead.
 	// Null when no plan is available.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	RawPlan *map[string]interface{} `json:"rawPlan"`
@@ -546,4 +822,173 @@ type ValidationPlanSummary struct {
 
 	// Workflows The names of workflows that would be created as part of the Blueprint.
 	Workflows *[]string `json:"workflows,omitempty"`
+}
+
+// IncludePlan defines model for includePlan.
+type IncludePlan = bool
+
+// AsBlueprintPlanCreateResource returns the union data inside the BlueprintPlanChange as a BlueprintPlanCreateResource
+func (t BlueprintPlanChange) AsBlueprintPlanCreateResource() (BlueprintPlanCreateResource, error) {
+	var body BlueprintPlanCreateResource
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanCreateResource overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanCreateResource
+func (t *BlueprintPlanChange) FromBlueprintPlanCreateResource(v BlueprintPlanCreateResource) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanCreateResource performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanCreateResource
+func (t *BlueprintPlanChange) MergeBlueprintPlanCreateResource(v BlueprintPlanCreateResource) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBlueprintPlanAdoptResource returns the union data inside the BlueprintPlanChange as a BlueprintPlanAdoptResource
+func (t BlueprintPlanChange) AsBlueprintPlanAdoptResource() (BlueprintPlanAdoptResource, error) {
+	var body BlueprintPlanAdoptResource
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanAdoptResource overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanAdoptResource
+func (t *BlueprintPlanChange) FromBlueprintPlanAdoptResource(v BlueprintPlanAdoptResource) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanAdoptResource performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanAdoptResource
+func (t *BlueprintPlanChange) MergeBlueprintPlanAdoptResource(v BlueprintPlanAdoptResource) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBlueprintPlanChangeSettings returns the union data inside the BlueprintPlanChange as a BlueprintPlanChangeSettings
+func (t BlueprintPlanChange) AsBlueprintPlanChangeSettings() (BlueprintPlanChangeSettings, error) {
+	var body BlueprintPlanChangeSettings
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanChangeSettings overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanChangeSettings
+func (t *BlueprintPlanChange) FromBlueprintPlanChangeSettings(v BlueprintPlanChangeSettings) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanChangeSettings performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanChangeSettings
+func (t *BlueprintPlanChange) MergeBlueprintPlanChangeSettings(v BlueprintPlanChangeSettings) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBlueprintPlanChangeList returns the union data inside the BlueprintPlanChange as a BlueprintPlanChangeList
+func (t BlueprintPlanChange) AsBlueprintPlanChangeList() (BlueprintPlanChangeList, error) {
+	var body BlueprintPlanChangeList
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanChangeList overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanChangeList
+func (t *BlueprintPlanChange) FromBlueprintPlanChangeList(v BlueprintPlanChangeList) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanChangeList performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanChangeList
+func (t *BlueprintPlanChange) MergeBlueprintPlanChangeList(v BlueprintPlanChangeList) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBlueprintPlanChangeMap returns the union data inside the BlueprintPlanChange as a BlueprintPlanChangeMap
+func (t BlueprintPlanChange) AsBlueprintPlanChangeMap() (BlueprintPlanChangeMap, error) {
+	var body BlueprintPlanChangeMap
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanChangeMap overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanChangeMap
+func (t *BlueprintPlanChange) FromBlueprintPlanChangeMap(v BlueprintPlanChangeMap) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanChangeMap performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanChangeMap
+func (t *BlueprintPlanChange) MergeBlueprintPlanChangeMap(v BlueprintPlanChangeMap) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBlueprintPlanChangeBase returns the union data inside the BlueprintPlanChange as a BlueprintPlanChangeBase
+func (t BlueprintPlanChange) AsBlueprintPlanChangeBase() (BlueprintPlanChangeBase, error) {
+	var body BlueprintPlanChangeBase
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBlueprintPlanChangeBase overwrites any union data inside the BlueprintPlanChange as the provided BlueprintPlanChangeBase
+func (t *BlueprintPlanChange) FromBlueprintPlanChangeBase(v BlueprintPlanChangeBase) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBlueprintPlanChangeBase performs a merge with any union data inside the BlueprintPlanChange, using the provided BlueprintPlanChangeBase
+func (t *BlueprintPlanChange) MergeBlueprintPlanChangeBase(v BlueprintPlanChangeBase) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BlueprintPlanChange) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BlueprintPlanChange) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }

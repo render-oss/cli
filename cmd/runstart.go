@@ -75,10 +75,10 @@ In interactive mode, you will be prompted to select the task and provide the inp
 				command.DefaultFormatNonInteractive(cmd)
 			}
 
-			if nonInteractive, err := command.NonInteractive(cmd, func() (*workflows.TaskRun, error) {
+			if nonInteractive, err := command.NonInteractive(cmd, func() (*workflows.TaskRunDetails, error) {
 				taskLoader := deps.WorkflowLoader()
 				return taskLoader.CreateTaskRun(cmd.Context(), input)
-			}, func(j *workflows.TaskRun) string {
+			}, func(j *workflows.TaskRunDetails) string {
 				return text.FormatStringF("Created task run %s for %s", j.Id, input.TaskSlug)
 			}); err != nil {
 				return err

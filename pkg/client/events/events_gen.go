@@ -591,6 +591,12 @@ type User struct {
 	Id    string `json:"id"`
 }
 
+// WorkflowVersionEndedEvent defines model for workflowVersionEndedEvent.
+type WorkflowVersionEndedEvent struct {
+	Status            string `json:"status"`
+	WorkflowVersionId string `json:"workflowVersionId"`
+}
+
 // ZeroDowntimeRedeployEndedEvent defines model for zeroDowntimeRedeployEndedEvent.
 type ZeroDowntimeRedeployEndedEvent = map[string]interface{}
 
@@ -667,6 +673,32 @@ func (t *EventDetails) FromKeyValueEventDetails(v KeyValueEventDetails) error {
 
 // MergeKeyValueEventDetails performs a merge with any union data inside the EventDetails, using the provided KeyValueEventDetails
 func (t *EventDetails) MergeKeyValueEventDetails(v KeyValueEventDetails) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWorkflowVersionEndedEvent returns the union data inside the EventDetails as a WorkflowVersionEndedEvent
+func (t EventDetails) AsWorkflowVersionEndedEvent() (WorkflowVersionEndedEvent, error) {
+	var body WorkflowVersionEndedEvent
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWorkflowVersionEndedEvent overwrites any union data inside the EventDetails as the provided WorkflowVersionEndedEvent
+func (t *EventDetails) FromWorkflowVersionEndedEvent(v WorkflowVersionEndedEvent) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWorkflowVersionEndedEvent performs a merge with any union data inside the EventDetails, using the provided WorkflowVersionEndedEvent
+func (t *EventDetails) MergeWorkflowVersionEndedEvent(v WorkflowVersionEndedEvent) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
