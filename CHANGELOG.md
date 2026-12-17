@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.45.0] - 2026-12-17
+
+### Added
+
+- `render workflows dev` now runs flows that call `ctx.wait_for_signal` / `ctx.waitForSignal`. The run pauses until you send a signal with `render workflows signals send --local`
+- `render workflows signals send` is now listed in `render workflows --help`. Use it to send a signal to a flow run waiting on `ctx.wait_for_signal` / `ctx.waitForSignal`
+- `render postgres create --version 19` creates a Postgres 19 database
+- Postgres details now include the database's minor version
+
+### Changed
+
+- **Breaking:** Removed `--region` from `render sandboxes create`. The flag never had an effect: a sandbox runs in its group's region
+
 ## [2.44.0] - 2026-12-14
 
 ### Added
