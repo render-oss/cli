@@ -265,11 +265,8 @@ func (r *Repo) DeliverFlowRunSignal(ctx context.Context, flowRunID, channel stri
 	}
 
 	if err := client.ErrorFromResponse(resp); err != nil {
-		switch resp.StatusCode() {
-		case http.StatusNotFound:
+		if resp.StatusCode() == http.StatusNotFound {
 			return nil, fmt.Errorf("flow run %s not found: %w", flowRunID, err)
-		case http.StatusConflict:
-			return nil, fmt.Errorf("flow run %s already finished: %w", flowRunID, err)
 		}
 		return nil, err
 	}

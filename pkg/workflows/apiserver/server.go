@@ -2,7 +2,9 @@ package apiserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -25,6 +27,7 @@ import (
 type ServerHandler struct {
 	coordinator *orchestrator.Coordinator
 	taskStore   *store.TaskStore
+	signalStore *store.SignalStore
 	logStore    *logs.LogStore
 	upgrader    *websocket.Upgrader
 }
@@ -63,6 +66,7 @@ func Start(handler *ServerHandler, port int) (*http.Server, error) {
 				r.Get("/", handler.TaskEvents)
 			})
 		})
+		r.Post("/flow-runs/{flowRunID}/signals/{channelName}", handler.DeliverFlowRunSignal)
 		r.Route("/logs", func(r chi.Router) {
 			r.Route("/subscribe", func(r chi.Router) {
 				r.Get("/", handler.SubscribeLogs)
@@ -91,8 +95,8 @@ func Start(handler *ServerHandler, port int) (*http.Server, error) {
 	return server, nil
 }
 
-func NewHandler(coordinator *orchestrator.Coordinator, taskStore *store.TaskStore, logStore *logs.LogStore, upgrader *websocket.Upgrader) *ServerHandler {
-	return &ServerHandler{coordinator: coordinator, taskStore: taskStore, logStore: logStore, upgrader: upgrader}
+func NewHandler(coordinator *orchestrator.Coordinator, taskStore *store.TaskStore, signalStore *store.SignalStore, logStore *logs.LogStore, upgrader *websocket.Upgrader) *ServerHandler {
+	return &ServerHandler{coordinator: coordinator, taskStore: taskStore, signalStore: signalStore, logStore: logStore, upgrader: upgrader}
 }
 
 func (h *ServerHandler) ListTasks(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +236,52 @@ func (h *ServerHandler) GetTaskRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(taskRun)
+}
+
+// DeliverFlowRunSignal queues a signal for an unfinished workflow run,
+// mirroring the platform's POST /flow-runs/{id}/signals/{channel}.
+func (h *ServerHandler) DeliverFlowRunSignal(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	flowRunID := chi.URLParam(r, "flowRunID")
+	channel := chi.URLParam(r, "channelName")
+
+	var input workflows.DeliverFlowRunSignal
+	// An empty body is a signal with no payload.
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil && !errors.Is(err, io.EOF) {
+		handleError(w, err, http.StatusBadRequest)
+		return
+	}
+
+	var payload json.RawMessage
+	if input.Payload != nil {
+		payload = *input.Payload
+	}
+	// Like the platform, reject a bad request before looking up the run.
+	if err := store.ValidateSignal(channel, payload); err != nil {
+		handleError(w, err, http.StatusBadRequest)
+		return
+	}
+
+	// Only workflow runs are flow runs; plain task runs can't receive signals.
+	run := h.taskStore.GetTaskRun(flowRunID)
+	if run == nil || !run.IsWorkflow {
+		handleError(w, fmt.Errorf("flow run %s not found", flowRunID), http.StatusNotFound)
+		return
+	}
+	if run.Status.IsTerminal() {
+		handleError(w, fmt.Errorf("flow run %s is %s; signals can only be delivered to active flow runs", flowRunID, internal.MapTaskRun(h.taskStore, run).Status), http.StatusConflict)
+		return
+	}
+
+	sig, err := h.signalStore.Deliver(flowRunID, channel, payload)
+	if err != nil {
+		handleError(w, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(workflows.FlowRunSignal{Id: sig.ID, ChannelName: sig.Channel, FlowRunId: flowRunID})
 }
 
 func (h *ServerHandler) SubscribeLogs(w http.ResponseWriter, r *http.Request) {

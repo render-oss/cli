@@ -111,7 +111,10 @@ Environment variables:
 		taskServerFactory := taskserver.NewTaskServerFactory()
 
 		logs := logstore.NewLogStore()
+		// Created before store, which shadows the package.
+		signalStore := store.NewSignalStore()
 		store := store.NewTaskStore()
+
 		var (
 			pending []string
 			ready   bool
@@ -145,7 +148,7 @@ Environment variables:
 			},
 		}
 
-		api := apiserver.NewHandler(coordinator, store, logs, upgrader)
+		api := apiserver.NewHandler(coordinator, store, signalStore, logs, upgrader)
 		apiSrv, err := apiserver.Start(api, port)
 		if err != nil {
 			if errors.Is(err, syscall.EADDRINUSE) {

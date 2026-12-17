@@ -3,11 +3,13 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -15,6 +17,11 @@ import (
 	"github.com/render-oss/cli/pkg/client"
 	"github.com/render-oss/cli/pkg/command"
 	"github.com/render-oss/cli/pkg/dependencies"
+	"github.com/render-oss/cli/pkg/pointers"
+	"github.com/render-oss/cli/pkg/workflows/apiserver"
+	"github.com/render-oss/cli/pkg/workflows/logs"
+	"github.com/render-oss/cli/pkg/workflows/store"
+	"github.com/render-oss/cli/pkg/workflows/taskserver"
 )
 
 const signalFlowRunID = "frn-signal1234"
@@ -204,7 +211,7 @@ func TestSignalSend_APIErrors(t *testing.T) {
 		wantErr string
 	}{
 		{name: "not found", status: http.StatusNotFound, wantErr: "flow run " + signalFlowRunID + " not found"},
-		{name: "finished", status: http.StatusConflict, wantErr: "flow run " + signalFlowRunID + " already finished"},
+		{name: "finished", status: http.StatusConflict, wantErr: "received response code 409"},
 	}
 
 	for _, tc := range tests {
@@ -214,6 +221,62 @@ func TestSignalSend_APIErrors(t *testing.T) {
 
 			_, err := executeSignalCommand(t, server, signalFlowRunID, "approval")
 			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+// startLocalSignalServer runs the local dev API with one workflow run and
+// returns its port and run ID.
+func startLocalSignalServer(t *testing.T) (port string, taskStore *store.TaskStore, signalStore *store.SignalStore, runID string) {
+	t.Helper()
+	taskStore = store.NewTaskStore()
+	taskStore.SetTasks([]taskserver.Task{{Name: "flow", Workflow: pointers.From(true)}})
+	runID = taskStore.StartTaskRun("flow", nil, nil).ID
+	signalStore = store.NewSignalStore()
+
+	server, err := apiserver.Start(apiserver.NewHandler(nil, taskStore, signalStore, logs.NewLogStore(), &websocket.Upgrader{}), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	_, port, err = net.SplitHostPort(server.Addr)
+	require.NoError(t, err)
+	return port, taskStore, signalStore, runID
+}
+
+func TestSignalSend_Local(t *testing.T) {
+	port, _, signalStore, runID := startLocalSignalServer(t)
+
+	// --local must not call the workspace API, so the fake records no calls.
+	unreachable := renderapi.NewServer(t)
+	result, err := executeSignalCommand(t, unreachable, "--local", "--port", port, runID, "approval", "--payload", `{"approved": true}`)
+	require.NoError(t, err)
+	assert.Contains(t, result.Stdout, "Sent signal ")
+	assert.Contains(t, result.Stdout, "on channel approval to flow run "+runID)
+
+	pending := signalStore.Pending(runID, "approval")
+	require.Len(t, pending, 1)
+	assert.JSONEq(t, `{"approved":true}`, string(pending[0].Payload))
+	assert.Empty(t, unreachable.FlowRuns.SignalCalls)
+}
+
+func TestSignalSend_LocalErrors(t *testing.T) {
+	port, taskStore, signalStore, _ := startLocalSignalServer(t)
+	finished := taskStore.StartTaskRun("flow", nil, nil)
+	_, err := taskStore.CompleteTaskRun(finished.ID, []byte("null"))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		runID   string
+		wantErr string
+	}{
+		{name: "unknown run", runID: "trn-missing", wantErr: "flow run trn-missing not found"},
+		{name: "finished run", runID: finished.ID, wantErr: "flow run " + finished.ID + " is completed; signals can only be delivered to active flow runs"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := executeSignalCommand(t, renderapi.NewServer(t), "--local", "--port", port, tc.runID, "approval")
+			require.ErrorContains(t, err, tc.wantErr)
+			assert.Empty(t, signalStore.Pending(tc.runID, "approval"))
 		})
 	}
 }
