@@ -48,8 +48,7 @@ When using the --local flag, you don't need to provide a workflow version ID. In
 			}
 
 			if nonInteractive, err := command.NonInteractive(cmd, func() ([]*wfclient.Task, error) {
-				_, res, err := deps.WorkflowLoader().LoadTaskList(cmd.Context(), input, "")
-				return res, err
+				return deps.WorkflowLoader().LoadTasksForCLI(cmd.Context(), input)
 			}, text.TaskTable); err != nil {
 				return err
 			} else if nonInteractive {
