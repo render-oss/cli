@@ -385,7 +385,7 @@ type BuildSource struct {
 	// ProjectId ID of the project this build source is scoped to, if any.
 	ProjectId *string `json:"projectId,omitempty"`
 
-	// ServiceLinks Services currently linked to this build source.
+	// ServiceLinks Services currently linked to this build source, leaving out PR previews.
 	ServiceLinks []BuildSourceServiceLink `json:"serviceLinks"`
 	UpdatedAt    time.Time                `json:"updatedAt"`
 }
