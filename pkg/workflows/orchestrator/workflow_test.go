@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/render-oss/cli/pkg/pointers"
 	"github.com/render-oss/cli/pkg/workflows/orchestrator"
 	"github.com/render-oss/cli/pkg/workflows/store"
@@ -231,6 +233,20 @@ func postComplete(t *testing.T, attempt *sdkAttempt, req taskserver.StepComplete
 
 func jsonPayload(data []byte) *taskserver.Payload {
 	return &taskserver.Payload{Serializer: 1, Data: &data}
+}
+
+// zstdFrame compresses raw as the SDK does.
+func zstdFrame(t *testing.T, raw string) []byte {
+	t.Helper()
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest))
+	require.NoError(t, err)
+	return enc.EncodeAll([]byte(raw), nil)
+}
+
+func zstdPayload(t *testing.T, raw string) *taskserver.Payload {
+	t.Helper()
+	data := zstdFrame(t, raw)
+	return &taskserver.Payload{Serializer: 2, Data: &data, Size: pointers.From(int64(len(raw)))}
 }
 
 func completeStep(t *testing.T, attempt *sdkAttempt, runID string, seq int, output []byte) *taskserver.PostStepInlineCompleteResponse {
@@ -474,10 +490,16 @@ func TestWorkflowStepInlineCompleteValidation(t *testing.T) {
 			},
 		},
 		{
-			name: "non-JSON serializer",
+			name: "unknown serializer",
 			modify: func(req *taskserver.StepCompleteRequest) {
 				req.Outcome.FinalAttempt = nil
-				req.Outcome.Output = &taskserver.Payload{Serializer: 2, Data: pointers.From([]byte(`1`))}
+				req.Outcome.Output = &taskserver.Payload{Serializer: 3, Data: pointers.From([]byte(`1`))}
+			},
+		},
+		{
+			name: "zstd error",
+			modify: func(req *taskserver.StepCompleteRequest) {
+				req.Outcome.FinalAttempt.Error = *zstdPayload(t, `{"name":"Error","message":"boom"}`)
 			},
 		},
 		{
@@ -507,6 +529,74 @@ func TestWorkflowStepInlineCompleteValidation(t *testing.T) {
 			require.Nil(t, step.CompletedAt)
 		})
 	}
+}
+
+func TestWorkflowStepInlineStartRejectsUnknownSerializer(t *testing.T) {
+	h := newWorkflowHarness(t, workflowTasks)
+	run := h.start(t, "wf")
+	attempt := h.next(t, run.ID)
+
+	resp, err := attempt.client.PostStepInlineStartWithResponse(context.Background(), taskserver.StepStartRequest{
+		StepKey: key(0), TaskName: "charge", Input: pointers.From([]byte(`[]`)), InputSerializer: pointers.From(int32(3)),
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode())
+	_, ok := h.store.GetStep(run.ID, 0)
+	require.False(t, ok, "a rejected start records no row")
+}
+
+// TestWorkflowZstdPayloads checks that compressed step input and output are
+// stored as sent and echoed with their serializer on every replay path, so
+// the SDK knows to decompress them.
+func TestWorkflowZstdPayloads(t *testing.T) {
+	h := newWorkflowHarness(t, workflowTasks)
+	run := h.start(t, "wf")
+	first := h.next(t, run.ID)
+	getInput(t, first)
+
+	input := zstdFrame(t, `["card"]`)
+	start, err := first.client.PostStepInlineStartWithResponse(context.Background(), taskserver.StepStartRequest{
+		StepKey: key(0), TaskName: "charge", Input: &input, InputSerializer: pointers.From(int32(2)),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, start.JSON200, "status %d", start.StatusCode())
+	require.True(t, start.JSON200.Applied)
+	output := zstdPayload(t, `{"ok":true}`)
+	complete := postComplete(t, first, taskserver.StepCompleteRequest{
+		SessionId: run.ID, Key: key(0),
+		Outcome: taskserver.StepOutcome{CompletedAt: time.Now(), Output: output},
+	})
+	require.True(t, complete.JSON200.Applied)
+	// A JSON step alongside is tagged 1.
+	startStep(t, first, 1, []byte(`[]`))
+	completeStep(t, first, run.ID, 1, []byte(`1`))
+
+	first.done <- fmt.Errorf("exit status 1")
+	second := h.next(t, run.ID)
+
+	steps := *getInput(t, second).History.Steps
+	require.Len(t, steps, 2)
+	require.Equal(t, input, *steps[0].Input)
+	require.Equal(t, int32(2), *steps[0].InputSerializer)
+	require.Equal(t, *output.Data, *steps[0].Output)
+	require.Equal(t, int32(2), *steps[0].OutputSerializer)
+	require.Equal(t, int32(1), *steps[1].InputSerializer)
+	require.Equal(t, int32(1), *steps[1].OutputSerializer)
+
+	replayed := startStep(t, second, 0, []byte(`["card"]`))
+	require.False(t, replayed.JSON200.Applied)
+	require.Equal(t, int32(2), *replayed.JSON200.Step.InputSerializer)
+	require.Equal(t, int32(2), *replayed.JSON200.Step.OutputSerializer)
+
+	recompleted := completeStep(t, second, run.ID, 0, []byte(`["different"]`))
+	require.False(t, recompleted.JSON200.Applied)
+	require.Equal(t, *output.Data, *recompleted.JSON200.Outcome.Output)
+	require.Equal(t, int32(2), *recompleted.JSON200.Outcome.OutputSerializer)
+
+	waited := wait(t, second, 0)
+	requireResolved(t, waited, true)
+	require.Equal(t, int32(2), *waited.JSON200.Results[0].Result.OutputSerializer)
 }
 
 // sleepStep records a sleep with /step-sleep.

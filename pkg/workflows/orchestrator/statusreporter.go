@@ -115,7 +115,7 @@ func (r *PrintStatusReporter) TaskReplaying(taskRun *store.TaskRun) {
 func (r *PrintStatusReporter) StepStarted(taskRun *store.TaskRun, step taskserver.StepRecord) {
 	detail := ""
 	if r.includeInputs {
-		detail = fmt.Sprintf(": input=%s", formatPayload(step.Input))
+		detail = fmt.Sprintf(": input=%s", formatPayload(step.Input, step.InputSerializer))
 	}
 	r.print("%s Running [%s]%s", r.stepLabel(taskRun), formatStepDescriptor(step), detail)
 }
@@ -139,7 +139,7 @@ func (r *PrintStatusReporter) StepCompleted(taskRun *store.TaskRun, step taskser
 		return
 	}
 	status := renderstyle.Status.Foreground(renderstyle.ColorOK).Render("Completed")
-	r.print("%s %s [%s]: output=%s%s", r.stepLabel(taskRun), status, formatStepDescriptor(step), formatPayload(step.Output), duration)
+	r.print("%s %s [%s]: output=%s%s", r.stepLabel(taskRun), status, formatStepDescriptor(step), formatPayload(step.Output, step.OutputSerializer), duration)
 }
 
 func (r *PrintStatusReporter) TaskNotFound(taskSlug string) {
@@ -280,19 +280,23 @@ func formatTaskRunOutput(taskRun *store.TaskRun) string {
 	if taskRun == nil {
 		return "null"
 	}
-	return formatPayload(pointers.From([]byte(taskRun.Output)))
+	return formatPayload(pointers.From([]byte(taskRun.Output)), nil)
 }
 
 // formatPayload compacts JSON for display, truncating long values.
-func formatPayload(data *[]byte) string {
+func formatPayload(data *[]byte, serializer *int32) string {
 	if data == nil || len(*data) == 0 {
 		return "null"
 	}
+	decoded, err := displayPayload(*data, serializer)
+	if err != nil {
+		return "<undecodable zstd payload>"
+	}
 
 	var buf bytes.Buffer
-	if err := json.Compact(&buf, *data); err != nil {
+	if err := json.Compact(&buf, decoded); err != nil {
 		buf.Reset()
-		buf.Write(*data)
+		buf.Write(decoded)
 	}
 
 	s := buf.String()

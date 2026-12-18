@@ -260,3 +260,32 @@ func TestWorkflowRunTransitions(t *testing.T) {
 	_, err = s.MarkRunningTaskRun(run.ID)
 	require.Error(t, err, "a canceled run never starts another attempt")
 }
+
+func TestStepSerializers(t *testing.T) {
+	s := newStepStore()
+
+	compressed := inlineStart(0, "charge", "zstd bytes")
+	compressed.InputSerializer = pointers.From(int32(2))
+	s.StartStep("trn-1", compressed)
+	s.StartStep("trn-1", inlineStart(1, "charge", `[]`))
+	noInput := inlineStart(2, "charge", "")
+	noInput.Input = nil
+	s.StartStep("trn-1", noInput)
+
+	_, _, err := s.CompleteStep("trn-1", 0, store.StepCompletion{
+		Output: pointers.From([]byte("zstd bytes")), OutputSerializer: pointers.From(int32(2)),
+	})
+	require.NoError(t, err)
+	_, _, err = s.CompleteStep("trn-1", 1, store.StepCompletion{Output: pointers.From([]byte(`1`))})
+	require.NoError(t, err)
+	_, _, err = s.CompleteStep("trn-1", 2, failed("boom"))
+	require.NoError(t, err)
+
+	steps := *s.History("trn-1").Steps
+	require.Equal(t, int32(2), *steps[0].InputSerializer, "the sent serializer is kept")
+	require.Equal(t, int32(2), *steps[0].OutputSerializer)
+	require.Equal(t, int32(1), *steps[1].InputSerializer, "a payload without a serializer is JSON")
+	require.Equal(t, int32(1), *steps[1].OutputSerializer)
+	require.Nil(t, steps[2].InputSerializer, "no payload, no serializer")
+	require.Nil(t, steps[2].OutputSerializer)
+}

@@ -100,12 +100,18 @@ func (a *workflowAttempt) StepInlineStart(_ context.Context, req taskserver.Step
 		return taskserver.PostStepInlineStart409JSONResponse(runCancelled()), nil
 	}
 
+	// The store records a missing serializer as JSON.
+	if err := checkSerializer(pointers.ValueOrDefault(req.InputSerializer, jsonSerializer)); err != nil {
+		return taskserver.PostStepInlineStart400Response{}, nil
+	}
+
 	step, applied := a.coordinator.store.StartStep(a.runID, taskserver.StepRecord{
-		StepKey:   req.StepKey,
-		Type:      store.StepTypeInline,
-		TaskName:  pointers.From(req.TaskName),
-		Input:     req.Input,
-		StartedAt: pointers.ValueOrDefault(req.StartedAt, a.coordinator.store.Now()),
+		StepKey:         req.StepKey,
+		Type:            store.StepTypeInline,
+		TaskName:        pointers.From(req.TaskName),
+		Input:           req.Input,
+		InputSerializer: req.InputSerializer,
+		StartedAt:       pointers.ValueOrDefault(req.StartedAt, a.coordinator.store.Now()),
 	})
 	resp := taskserver.PostStepInlineStart200JSONResponse{Applied: applied}
 	if !applied {
@@ -159,7 +165,7 @@ func (a *workflowAttempt) StepInlineComplete(_ context.Context, req taskserver.S
 	}
 	resp := taskserver.PostStepInlineComplete200JSONResponse{Applied: applied}
 	if !applied {
-		resp.Outcome = &taskserver.StepResult{Output: step.Output, Error: step.Error}
+		resp.Outcome = stepResult(step)
 	} else {
 		a.coordinator.statusReporter.StepCompleted(a.coordinator.store.GetTaskRun(a.runID), step)
 	}
@@ -184,15 +190,18 @@ func (a *workflowAttempt) stepCompletion(req taskserver.StepCompleteRequest) (st
 		return store.StepCompletion{}, err
 	}
 
-	output, err := payloadData(outcome.Output)
-	if err != nil {
-		return store.StepCompletion{}, err
-	}
 	completion := store.StepCompletion{
 		WorkflowAttempt: a.attempt,
 		CompletedAt:     outcome.CompletedAt,
-		Output:          output,
 		CompletionBatch: req.CompletionBatch,
+	}
+	if p := outcome.Output; p != nil {
+		data, err := inlinePayloadData(p)
+		if err != nil {
+			return store.StepCompletion{}, err
+		}
+		completion.Output = &data
+		completion.OutputSerializer = &p.Serializer
 	}
 
 	final := outcome.FinalAttempt
@@ -234,40 +243,22 @@ func validateCompletionBatch(batch *int32) error {
 	return nil
 }
 
-// jsonSerializer is the Payload serializer for JSON, the only one the SDK sends.
-const jsonSerializer = 1
-
-// payloadData returns an inline JSON payload's bytes. Storage URLs are
-// server-owned, so the SDK never sends one.
-func payloadData(p *taskserver.Payload) (*[]byte, error) {
-	if p == nil {
-		return nil, nil
-	}
-	if p.Url != nil {
-		return nil, errors.New("payload url must not be supplied")
-	}
-	if p.Serializer != jsonSerializer {
-		return nil, fmt.Errorf("unsupported payload serializer %d", p.Serializer)
-	}
-	var data []byte
-	if p.Data != nil {
-		data = *p.Data
-	}
-	return &data, nil
-}
-
 // stepErrorFromPayload decodes a final attempt's error, which must be a
 // StepError with a name.
 func stepErrorFromPayload(p taskserver.Payload) (*taskserver.StepError, error) {
-	data, err := payloadData(&p)
+	// Only inline step input and output may be compressed.
+	if p.Serializer != jsonSerializer {
+		return nil, fmt.Errorf("unsupported error serializer %d", p.Serializer)
+	}
+	data, err := inlinePayloadData(&p)
 	if err != nil {
 		return nil, err
 	}
-	if len(*data) == 0 {
+	if len(data) == 0 {
 		return nil, errors.New("error requires inline data")
 	}
 	var stepErr taskserver.StepError
-	if err := json.Unmarshal(*data, &stepErr); err != nil {
+	if err := json.Unmarshal(data, &stepErr); err != nil {
 		return nil, fmt.Errorf("invalid error: %w", err)
 	}
 	if stepErr.Name == "" {
@@ -374,7 +365,7 @@ func (a *workflowAttempt) Wait(_ context.Context, req taskserver.WaitTargetsRequ
 		switch {
 		case step.CompletedAt != nil:
 			result.Resolved = true
-			result.Result = &taskserver.StepResult{Output: step.Output, Error: step.Error}
+			result.Result = stepResult(step)
 			resp.Action = taskserver.WaitTargetsResponseActionProceed
 		case step.Type == store.StepTypeSleep:
 			if wait.wakeAt == nil || step.WakeAt.Before(*wait.wakeAt) {

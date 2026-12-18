@@ -34,7 +34,9 @@ type StepCompletion struct {
 	// CompletedAt defaults to the store's clock when zero.
 	CompletedAt time.Time
 	Output      *[]byte
-	Error       *taskserver.StepError
+	// OutputSerializer is how Output is encoded. Nil means JSON.
+	OutputSerializer *int32
+	Error            *taskserver.StepError
 	// FinalAttempt is the failed attempt that ended an inline step. It is
 	// recorded together with the outcome, or not at all.
 	FinalAttempt *taskserver.StepAttemptRecord
@@ -45,7 +47,7 @@ type StepCompletion struct {
 // StartStep writes a step's start row. The first writer wins: when a row
 // already exists for the seq, it is returned unchanged with applied false.
 // A step starts in workflow attempt 0; CompleteStep sets the attempt that
-// completed it.
+// completed it. Input is stored with its serializer, JSON unless set.
 func (s *TaskStore) StartStep(taskRunID string, rec taskserver.StepRecord) (taskserver.StepRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,6 +63,7 @@ func (s *TaskStore) StartStep(taskRunID string, rec taskserver.StepRecord) (task
 
 	rec.CompletedAt = nil
 	rec.WorkflowAttempt = 0
+	rec.InputSerializer = payloadSerializer(rec.Input, rec.InputSerializer)
 	runSteps[rec.StepKey.Seq] = &rec
 	return rec, true
 }
@@ -116,9 +119,28 @@ func (s *TaskStore) CompleteStep(taskRunID string, seq int, c StepCompletion) (t
 	row.CompletedAt = &completedAt
 	row.WorkflowAttempt = c.WorkflowAttempt
 	row.Output = c.Output
+	row.OutputSerializer = payloadSerializer(c.Output, c.OutputSerializer)
 	row.Error = c.Error
 	row.CompletionBatch = c.CompletionBatch
 	return *row, true, nil
+}
+
+// jsonSerializer is the serializer of a payload sent without one.
+const jsonSerializer int32 = 1
+
+// payloadSerializer returns the serializer to record for a payload. Like
+// renderd, the tag is echoed back as stored, so the SDK knows how to decode
+// the bytes.
+func payloadSerializer(data *[]byte, serializer *int32) *int32 {
+	if data == nil {
+		return nil
+	}
+	// Payloads sent without a serializer, such as invoked input, are JSON.
+	if serializer == nil {
+		v := jsonSerializer
+		return &v
+	}
+	return serializer
 }
 
 func (s *TaskStore) findStepAttempt(taskRunID string, seq, attempt int) (taskserver.StepAttemptRecord, bool) {
