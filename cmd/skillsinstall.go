@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/spf13/cobra"
 
 	"github.com/render-oss/cli/pkg/command"
@@ -23,7 +26,7 @@ var skillsInstallCmd = &cobra.Command{
 	Short: "Install Render skills to AI coding tools",
 	Long: `Install Render agent skills from https://github.com/render-oss/skills to detected AI coding tools.
 
-Supported tools: Claude Code, Codex, OpenCode, Cursor.
+Supported tools: Claude Code, Codex, OpenCode, Cursor (now Grok Build).
 
 Skills can be installed at two scopes:
   - user:    Install to ~/.{tool}/skills/ (default, current user only)
@@ -43,7 +46,7 @@ By default an interactive prompt lets you pick scope, tools, and skills. Use --s
 
 func init() {
 	skillsCmd.AddCommand(skillsInstallCmd)
-	skillsInstallCmd.Flags().String("tool", "", "Install skills to a specific tool only (claude, codex, opencode, or cursor)")
+	skillsInstallCmd.Flags().String("tool", "", "Install skills to a specific tool only (claude, codex, opencode, cursor, or grok)")
 	skillsInstallCmd.Flags().StringSlice("skill", nil, "Install specific skills only (use --skill multiple times)")
 	skillsInstallCmd.Flags().Bool("dry-run", false, "Show what would be installed without making changes")
 	skillsInstallCmd.Flags().String("scope", "", "Set installation scope to user or project (defaults to user)")
@@ -76,11 +79,7 @@ func init() {
 				Scope:       scope,
 			})
 		}, func(r *skills.InstallResult) string {
-			action := "Installed"
-			if r.DryRun {
-				action = "Would install"
-			}
-			return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
+			return formatInstallResult(r, scope)
 		}); err != nil {
 			return err
 		} else if nonInteractive {
@@ -107,4 +106,33 @@ func interactiveSkillsInstall(cmd *cobra.Command, input SkillsInstallInput, scop
 		}),
 		Breadcrumb: "Install Skills",
 	})
+}
+
+// formatInstallResult describes an install for text output. With one tool it
+// names the skills directory: relative to the current directory for project
+// scope, and with ~ for the home directory otherwise.
+func formatInstallResult(r *skills.InstallResult, scope skills.Scope) string {
+	action := "Installed"
+	if r.DryRun {
+		action = "Would install"
+	}
+	if len(r.Tools) != 1 {
+		return text.FormatStringF("%s %d skill(s) to %d tool(s)", action, len(r.Skills), len(r.Tools))
+	}
+
+	dir := r.Tools[0].SkillsDir
+	if scope == skills.ScopeProject {
+		if wd, err := os.Getwd(); err == nil {
+			// The repository root comes from git with symlinks resolved.
+			if resolved, err := filepath.EvalSymlinks(wd); err == nil {
+				wd = resolved
+			}
+			if rel, err := filepath.Rel(wd, dir); err == nil {
+				dir = rel
+			}
+		}
+	} else {
+		dir = skills.ShortenPath(dir)
+	}
+	return text.FormatStringF("%s %d skill(s) to %s", action, len(r.Skills), dir)
 }

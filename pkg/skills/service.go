@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -128,9 +129,11 @@ func Install(input InstallInput) (*InstallResult, error) {
 		selectedSkills = available
 	}
 
+	scopedTools := ScopedTools(selectedTools, scope, repoRoot)
+
 	result := &InstallResult{
 		Skills: selectedSkills,
-		Tools:  selectedTools,
+		Tools:  scopedTools,
 		DryRun: input.DryRun,
 	}
 
@@ -144,9 +147,8 @@ func Install(input InstallInput) (*InstallResult, error) {
 	var installErrors []string
 	successCount := 0
 
-	for _, t := range selectedTools {
-		// Get the appropriate skills directory based on scope
-		skillsDir := GetScopedSkillsDir(t, scope, repoRoot)
+	for _, t := range scopedTools {
+		skillsDir := t.SkillsDir
 
 		// For project scope, ensure the directory exists
 		if scope == ScopeProject {
@@ -216,13 +218,14 @@ func SaveInstallStateWithScope(installed []SkillInfo, selectedTools []Tool, tmpD
 	}
 	merged = append(merged, newSkills...)
 
-	// Merge tool names (union of existing and newly selected).
+	// Merge tool names (union of existing and newly selected), saving Grok
+	// Build as Cursor.
 	toolSet := make(map[string]bool)
 	for _, name := range existing.Tools {
-		toolSet[name] = true
+		toolSet[savedToolName(name)] = true
 	}
 	for _, name := range ToolNames(selectedTools) {
-		toolSet[name] = true
+		toolSet[savedToolName(name)] = true
 	}
 	var mergedTools []string
 	for name := range toolSet {
@@ -313,9 +316,9 @@ func ExecuteInstallWithScope(tools []Tool, skillNames []string, tmpDir string, s
 	var installErrors []string
 	successCount := 0
 
-	for _, t := range tools {
-		// Get the appropriate skills directory based on scope
-		skillsDir := GetScopedSkillsDir(t, scope, repoRoot)
+	scopedTools := ScopedTools(tools, scope, repoRoot)
+	for _, t := range scopedTools {
+		skillsDir := t.SkillsDir
 
 		// For project scope, ensure the directory exists
 		if scope == ScopeProject {
@@ -343,9 +346,18 @@ func ExecuteInstallWithScope(tools []Tool, skillNames []string, tmpDir string, s
 
 	return &InstallResult{
 		Skills: lastInstalled,
-		Tools:  tools,
+		Tools:  scopedTools,
 		DryRun: false,
 	}, nil
+}
+
+// ScopedTools returns the tools with each skills directory set for scope.
+func ScopedTools(tools []Tool, scope Scope, repoRoot string) []Tool {
+	scoped := make([]Tool, len(tools))
+	for i, t := range tools {
+		scoped[i] = Tool{Name: t.Name, SkillsDir: GetScopedSkillsDir(t, scope, repoRoot)}
+	}
+	return scoped
 }
 
 // ── State Loading ────────────────────────────────────────────────────────────
@@ -409,11 +421,6 @@ type ListedTool struct {
 // NewListResult reports the installed skills at scope (all scopes when
 // empty) and the tools they were installed to.
 func NewListResult(loaded *LoadedState, scope Scope) *ListResult {
-	detected := make(map[string]Tool, len(loaded.DetectedTools))
-	for _, t := range loaded.DetectedTools {
-		detected[t.Name] = t
-	}
-
 	result := &ListResult{
 		Skills:      loaded.State.SkillsInScope(scope),
 		Tools:       []ListedTool{},
@@ -424,8 +431,11 @@ func NewListResult(loaded *LoadedState, scope Scope) *ListResult {
 		result.Skills = []InstalledSkill{}
 	}
 	for _, name := range loaded.State.Tools {
-		t, ok := detected[name]
-		result.Tools = append(result.Tools, ListedTool{Name: name, SkillsDir: t.SkillsDir, Detected: ok})
+		t, ok := LookupTool(loaded.DetectedTools, name)
+		if !ok {
+			t.Name = name
+		}
+		result.Tools = append(result.Tools, ListedTool{Name: t.Name, SkillsDir: t.SkillsDir, Detected: ok})
 	}
 	return result
 }
@@ -472,16 +482,12 @@ func ResolveInstalledSkillNames(installedSkills []InstalledSkill, names []string
 
 // ── Tool Helpers ─────────────────────────────────────────────────────────────
 
-// IntersectToolsByState returns only the detected tools that match the state's tool names.
+// IntersectToolsByState returns only the detected tools that match the state's
+// tool names, each once.
 func IntersectToolsByState(detectedTools []Tool, state *SkillsState) []Tool {
-	detectedMap := make(map[string]Tool, len(detectedTools))
-	for _, t := range detectedTools {
-		detectedMap[t.Name] = t
-	}
-
 	var selected []Tool
 	for _, name := range state.Tools {
-		if t, ok := detectedMap[name]; ok {
+		if t, ok := LookupTool(detectedTools, name); ok && !slices.Contains(selected, t) {
 			selected = append(selected, t)
 		}
 	}
