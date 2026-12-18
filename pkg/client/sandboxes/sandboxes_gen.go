@@ -177,15 +177,16 @@ func (e SandboxNetworkPolicyType) Valid() bool {
 
 // Defines values for SandboxPlan.
 const (
-	Pro               SandboxPlan = "pro"
-	SandboxPlan16c32g SandboxPlan = "16c-32g"
-	SandboxPlan1c2g   SandboxPlan = "1c-2g"
-	SandboxPlan2c4g   SandboxPlan = "2c-4g"
-	SandboxPlan32c64g SandboxPlan = "32c-64g"
-	SandboxPlan4c8g   SandboxPlan = "4c-8g"
-	SandboxPlan8c16g  SandboxPlan = "8c-16g"
-	Standard          SandboxPlan = "standard"
-	Starter           SandboxPlan = "starter"
+	Pro                SandboxPlan = "pro"
+	SandboxPlan16c32g  SandboxPlan = "16c-32g"
+	SandboxPlan1c2g    SandboxPlan = "1c-2g"
+	SandboxPlan2c4g    SandboxPlan = "2c-4g"
+	SandboxPlan32c128g SandboxPlan = "32c-128g"
+	SandboxPlan32c64g  SandboxPlan = "32c-64g"
+	SandboxPlan4c8g    SandboxPlan = "4c-8g"
+	SandboxPlan8c16g   SandboxPlan = "8c-16g"
+	Standard           SandboxPlan = "standard"
+	Starter            SandboxPlan = "starter"
 )
 
 // Valid indicates whether the value is a known member of the SandboxPlan enum.
@@ -198,6 +199,8 @@ func (e SandboxPlan) Valid() bool {
 	case SandboxPlan1c2g:
 		return true
 	case SandboxPlan2c4g:
+		return true
+	case SandboxPlan32c128g:
 		return true
 	case SandboxPlan32c64g:
 		return true

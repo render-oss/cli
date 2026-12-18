@@ -105,6 +105,21 @@ type HostedRepoWithCursor struct {
 	HostedRepo HostedRepo `json:"hostedRepo"`
 }
 
+// UploadUrl defines model for uploadUrl.
+type UploadUrl struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// UploadId The ID in the `Render-Upload-Id` trailer of the commit that the upload makes
+	//
+	// Example: 0123456789abcdef0123456789abcdef
+	UploadId string `json:"uploadId"`
+
+	// UploadUrl Where to `PUT` the gzipped tarball. The URL is a credential, and it works once.
+	//
+	// Example: https://code.render.com/tea-cph1rs3idesc73a2b2mg/bookmarks/source?token=<token>
+	UploadUrl string `json:"uploadUrl"`
+}
+
 // HostedRepoIdParam Example: hrp-d04m9b1r0fns73ckp94f
 type HostedRepoIdParam = string
 
@@ -113,3 +128,6 @@ type HostedRepoNameParam = string
 
 // HostedRepoOwnerIdParam Example: tea-cph1rs3idesc73a2b2mg
 type HostedRepoOwnerIdParam = string
+
+// HostedRepoUploadBranchParam Example: main
+type HostedRepoUploadBranchParam = string

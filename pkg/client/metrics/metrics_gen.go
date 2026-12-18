@@ -289,7 +289,7 @@ type ServiceResourceQueryParam = string
 // TaskAggregateBy defines model for taskAggregateBy.
 type TaskAggregateBy string
 
-// TaskResourceQueryParam Example: tsk-xxxxx
+// TaskResourceQueryParam Example: wfl-xxxxx
 type TaskResourceQueryParam = string
 
 // TaskStateQueryParam defines model for taskStateQueryParam.

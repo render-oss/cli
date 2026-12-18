@@ -44,7 +44,7 @@ func TestSandboxCreate_PlanPassesThroughToAPI(t *testing.T) {
 }
 
 func TestSandboxPlanNamesOmitDeprecatedPlans(t *testing.T) {
-	assert.Equal(t, []string{"1c-2g", "2c-4g", "4c-8g", "8c-16g", "16c-32g", "32c-64g"}, sandboxPlanNames())
+	assert.Equal(t, []string{"1c-2g", "2c-4g", "4c-8g", "8c-16g", "16c-32g", "32c-64g", "32c-128g"}, sandboxPlanNames())
 }
 
 func TestSandboxCreateInputValidateNetworkPolicy(t *testing.T) {

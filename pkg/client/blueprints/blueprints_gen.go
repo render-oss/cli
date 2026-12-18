@@ -425,13 +425,6 @@ type BlueprintPlanAdoptResource struct {
 // BlueprintPlanAdoptResourceType defines model for BlueprintPlanAdoptResource.Type.
 type BlueprintPlanAdoptResourceType string
 
-// BlueprintPlanBefore The old value. Clients must tell a null `before` from a missing one:
-// - Left out: the plan makes no claim about the old value.
-// - `null`: there was no value, so the setting or item is added.
-// - A literal holding null: the value was explicitly null, which is not the same as no value.
-// - Any other value: the old value.
-type BlueprintPlanBefore = BlueprintPlanValue
-
 // BlueprintPlanChange One thing an action does to its target. Every change satisfies `blueprintPlanChangeBase`, and a change of a known
 // `type` also satisfies the schema for that type. Use `type` to tell which kind of change it is.
 type BlueprintPlanChange struct {
@@ -500,8 +493,8 @@ type BlueprintPlanChangeSettings struct {
 // BlueprintPlanChangeSettingsType defines model for BlueprintPlanChangeSettings.Type.
 type BlueprintPlanChangeSettingsType string
 
-// BlueprintPlanCreateResource The action's target is created. It sets no value itself: the created resource's initial settings and collection
-// items are their own changes on the same action, with a null `before`.
+// BlueprintPlanCreateResource The action creates the target resource. Other entries in the same `changes` array describe its initial
+// configuration, such as a service's runtime and environment variables.
 type BlueprintPlanCreateResource struct {
 	// Target Optionally overrides the action's target. For instance, an action could target a database, but a change could
 	// target the read replica of that database.
@@ -520,17 +513,14 @@ type BlueprintPlanLabeledString struct {
 
 // BlueprintPlanMapEntry One map item's before and after.
 type BlueprintPlanMapEntry struct {
-	// After One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
-	// that reads as itself, so a client that doesn't know a value's type can show its label.
+	// After One side of a change. Use `type` to interpret the value. Display `data.label` when present and `data.value`
+	// otherwise, even for unfamiliar types. The wording of the label can change.
 	After BlueprintPlanValue `json:"after"`
 
-	// Before The old value. Clients must tell a null `before` from a missing one:
-	// - Left out: the plan makes no claim about the old value.
-	// - `null`: there was no value, so the setting or item is added.
-	// - A literal holding null: the value was explicitly null, which is not the same as no value.
-	// - Any other value: the old value.
-	Before *BlueprintPlanBefore `json:"before,omitempty"`
-	Key    string               `json:"key"`
+	// Before One side of a change. Use `type` to interpret the value. Display `data.label` when present and `data.value`
+	// otherwise, even for unfamiliar types. The wording of the label can change.
+	Before BlueprintPlanValue `json:"before"`
+	Key    string             `json:"key"`
 }
 
 // BlueprintPlanResourceRef A resource, identified by its type and name.
@@ -550,24 +540,21 @@ type BlueprintPlanResourceRef struct {
 
 // BlueprintPlanSettingChange One setting's before and after.
 type BlueprintPlanSettingChange struct {
-	// After One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
-	// that reads as itself, so a client that doesn't know a value's type can show its label.
+	// After One side of a change. Use `type` to interpret the value. Display `data.label` when present and `data.value`
+	// otherwise, even for unfamiliar types. The wording of the label can change.
 	After BlueprintPlanValue `json:"after"`
 
-	// Before The old value. Clients must tell a null `before` from a missing one:
-	// - Left out: the plan makes no claim about the old value.
-	// - `null`: there was no value, so the setting or item is added.
-	// - A literal holding null: the value was explicitly null, which is not the same as no value.
-	// - Any other value: the old value.
-	Before *BlueprintPlanBefore `json:"before,omitempty"`
+	// Before One side of a change. Use `type` to interpret the value. Display `data.label` when present and `data.value`
+	// otherwise, even for unfamiliar types. The wording of the label can change.
+	Before BlueprintPlanValue `json:"before"`
 
 	// BlueprintField The setting, as a key path into the target's Blueprint entry, such as `numInstances`, labeled "instance count".
 	// Dots separate nested keys, as in `previews.generation`. This is an open set.
 	BlueprintField BlueprintPlanLabeledString `json:"blueprintField"`
 }
 
-// BlueprintPlanValue One side of a change. `type` says what `data.value` holds. `data.label` is present on every value except a literal
-// that reads as itself, so a client that doesn't know a value's type can show its label.
+// BlueprintPlanValue One side of a change. Use `type` to interpret the value. Display `data.label` when present and `data.value`
+// otherwise, even for unfamiliar types. The wording of the label can change.
 type BlueprintPlanValue struct {
 	Data struct {
 		// Label How the value reads for a person.
@@ -577,8 +564,11 @@ type BlueprintPlanValue struct {
 		Value interface{} `json:"value"`
 	} `json:"data"`
 
-	// Type What `data.value` holds. This is an open set: clients must handle types they don't know about. Known values:
-	// - `literal`: the value itself, as any JSON. A null literal on an `after` means the setting ends up with no value.
+	// Type How to interpret the value. This is an open set: clients must handle types they don't know about. Known values:
+	// - `unknown`: the plan makes no claim about the value.
+	// - `unset`: the setting or item had no value (`before`) or the change clears it (`after`).
+	// - `literal`: the value itself, which can be a string, number, boolean, object, array, or null.
+	//   A null literal means an explicit null on either side.
 	// - `resource`: a `blueprintPlanResourceRef`.
 	// - `hidden`: a value exists but isn't shown. `data.value` says why: `redacted` for a value that is never shown,
 	//   such as every env var value, including literal values from the Blueprint file; or `pending` for a value that

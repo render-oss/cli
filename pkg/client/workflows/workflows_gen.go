@@ -323,11 +323,45 @@ type BuildConfigUpdate struct {
 	Runtime *Runtime `json:"runtime,omitempty"`
 }
 
+// CreateSchedule defines model for CreateSchedule.
+type CreateSchedule struct {
+	// CronExpression A standard five-field cron expression: minute, hour, day of month, month, and day of week. Evaluated in UTC.
+	//
+	// Example: 23 1 * * *
+	CronExpression CronExpression `json:"cronExpression"`
+
+	// Description At most 1000 characters.
+	Description *string `json:"description,omitempty"`
+
+	// Input Input data for a task. Can be either an array (for positional arguments) or an object (for named parameters).
+	Input TaskData `json:"input"`
+
+	// Name A label to tell schedules apart. At most 255 characters.
+	//
+	// Example: Nightly ingest
+	Name string `json:"name"`
+
+	// TaskName The name of a task or flow in the workflow's current version. Each run uses the version that is current when it starts.
+	//
+	// Example: nightly-ingest
+	TaskName string `json:"taskName"`
+
+	// WorkflowId The ID of the workflow whose task or flow the schedule runs.
+	//
+	// Example: wfl-d0hp8fs9c44c73a6f1qg
+	WorkflowId string `json:"workflowId"`
+}
+
 // CreateVersion defines model for CreateVersion.
 type CreateVersion struct {
 	Commit     *string `json:"commit,omitempty"`
 	WorkflowId string  `json:"workflowId"`
 }
+
+// CronExpression A standard five-field cron expression: minute, hour, day of month, month, and day of week. Evaluated in UTC.
+//
+// Example: 23 1 * * *
+type CronExpression = string
 
 // DeliverFlowRunSignal defines model for DeliverFlowRunSignal.
 type DeliverFlowRunSignal struct {
@@ -605,6 +639,42 @@ type RunTask struct {
 // Runtime The runtime environment for the workflow (e.g., node, python, etc.).
 type Runtime string
 
+// Schedule A cron schedule that runs a task or flow with saved input.
+type Schedule struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CronExpression A standard five-field cron expression: minute, hour, day of month, month, and day of week. Evaluated in UTC.
+	//
+	// Example: 23 1 * * *
+	CronExpression CronExpression `json:"cronExpression"`
+	Description    *string        `json:"description,omitempty"`
+
+	// Id Example: sch-d0hp8fs9c44c73a6f1qg
+	Id string `json:"id"`
+
+	// Input Input data for a task. Can be either an array (for positional arguments) or an object (for named parameters).
+	Input TaskData `json:"input"`
+
+	// LastDispatchError Why the schedule most recently failed to start a run.
+	LastDispatchError *string `json:"lastDispatchError,omitempty"`
+
+	// LastDispatchErrorAt When the schedule most recently failed to start a run.
+	LastDispatchErrorAt *time.Time `json:"lastDispatchErrorAt,omitempty"`
+
+	// Name Example: Nightly ingest
+	Name string `json:"name"`
+
+	// NextRunAt When the schedule next runs. Absent if it has no future run.
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
+
+	// TaskName Example: nightly-ingest
+	TaskName  string    `json:"taskName"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// WorkflowId Example: wfl-d0hp8fs9c44c73a6f1qg
+	WorkflowId string `json:"workflowId"`
+}
+
 // StartFlowRun defines model for StartFlowRun.
 type StartFlowRun struct {
 	// Flow A flow slug in the format workflow-slug/flow-name. An optional version can be appended (workflow-slug/flow-name:version). If no version is provided, the latest version is used. Cannot be blank.
@@ -721,6 +791,30 @@ type TaskRunStatus string
 // Example: my-workflow-slug/my-task, my-workflow-slug/my-task:SHA123
 type TaskSlug = string
 
+// UpdateSchedule The fields to change. Fields you leave out stay as they are.
+type UpdateSchedule struct {
+	// CronExpression A standard five-field cron expression: minute, hour, day of month, month, and day of week. Evaluated in UTC.
+	//
+	// Example: 23 1 * * *
+	CronExpression *CronExpression `json:"cronExpression,omitempty"`
+
+	// Description At most 1000 characters. Send an empty string to clear it.
+	Description *string `json:"description,omitempty"`
+
+	// Input Input data for a task. Can be either an array (for positional arguments) or an object (for named parameters).
+	Input *TaskData `json:"input,omitempty"`
+
+	// Name A label to tell schedules apart. At most 255 characters.
+	//
+	// Example: Nightly ingest
+	Name *string `json:"name,omitempty"`
+
+	// TaskName The name of a task or flow in the workflow's current version. The schedule's input must be valid for it.
+	//
+	// Example: nightly-ingest
+	TaskName *string `json:"taskName,omitempty"`
+}
+
 // Workflow defines model for Workflow.
 type Workflow struct {
 	// AutoDeployTrigger Controls autodeploy behavior. "commit" deploys when a commit is pushed to the branch. "checksPass" waits for CI checks to pass before deploying. "off" disables autodeploy.
@@ -819,6 +913,9 @@ type ProjectFilterParam = string
 
 // RootTaskRunIDFilterParam defines model for RootTaskRunIDFilterParam.
 type RootTaskRunIDFilterParam = []string
+
+// ScheduleIDParam defines model for ScheduleIDParam.
+type ScheduleIDParam = string
 
 // TaskIDParam defines model for TaskIDParam.
 type TaskIDParam = string
