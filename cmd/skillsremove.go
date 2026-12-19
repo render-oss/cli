@@ -69,7 +69,7 @@ Use --scope to remove from a specific scope (user or project).`,
 func init() {
 	skillsCmd.AddCommand(skillsRemoveCmd)
 	skillsRemoveCmd.Flags().StringSlice("skill", nil, "Remove specific skills only (use --skill multiple times)")
-	skillsRemoveCmd.Flags().String("tool", "", "Remove skills from a specific tool only (claude, codex, opencode, or cursor)")
+	skillsRemoveCmd.Flags().String("tool", "", "Remove skills from a specific tool only (claude, codex, opencode, cursor, or grok)")
 	skillsRemoveCmd.Flags().Bool("all", false, "Remove all installed Render skills")
 	skillsRemoveCmd.Flags().String("scope", "", "Remove skills from the specified scope (user or project)")
 	setFlagPlaceholder(skillsRemoveCmd.Flags(), "skill", "SKILL")
@@ -121,10 +121,6 @@ func nonInteractiveSkillsRemove(cmd *cobra.Command, skillFilter []string, toolFi
 	}
 
 	// Filter tools.
-	detectedMap := make(map[string]skills.Tool, len(detectedTools))
-	for _, t := range detectedTools {
-		detectedMap[t.Name] = t
-	}
 	var selectedTools []skills.Tool
 	if toolFilter != "" {
 		selectedTools = skills.FilterTools(detectedTools, toolFilter)
@@ -132,11 +128,7 @@ func nonInteractiveSkillsRemove(cmd *cobra.Command, skillFilter []string, toolFi
 			return fmt.Errorf("no installed tool matching %q found", toolFilter)
 		}
 	} else {
-		for _, name := range state.Tools {
-			if t, ok := detectedMap[name]; ok {
-				selectedTools = append(selectedTools, t)
-			}
-		}
+		selectedTools = skills.IntersectToolsByState(detectedTools, state)
 	}
 	if len(selectedTools) == 0 {
 		return fmt.Errorf("no matching tools found")

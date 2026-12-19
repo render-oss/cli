@@ -164,14 +164,9 @@ func RenderSkillsList(loaded *skills.LoadedState, scope skills.Scope) string {
 	sb.WriteString("\n")
 
 	// ── Tools ───────────────────────────────────────────────────────────
-	detectedMap := make(map[string]skills.Tool, len(loaded.DetectedTools))
-	for _, t := range loaded.DetectedTools {
-		detectedMap[t.Name] = t
-	}
-
 	sb.WriteString("Tools:\n\n")
 	for _, name := range state.Tools {
-		if t, ok := detectedMap[name]; ok {
+		if t, ok := skills.LookupTool(loaded.DetectedTools, name); ok {
 			fmt.Fprintf(&sb, "  %s %s  %s\n", iconCheck(), renderstyle.Bold(t.Name), dim.Render(skills.ShortenPath(t.SkillsDir)))
 		} else {
 			fmt.Fprintf(&sb, "  %s %s  %s\n", iconCross(), renderstyle.Bold(name), dim.Render("(not detected)"))

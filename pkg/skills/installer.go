@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -19,6 +20,12 @@ import (
 
 const (
 	repoHTTPS = "https://github.com/render-oss/skills.git"
+)
+
+// Cursor is now Grok Build; saved names and --tool cursor still match it.
+const (
+	cursorName    = "Cursor"
+	grokBuildName = "Grok Build"
 )
 
 // Tool represents an AI coding tool that supports skills.
@@ -35,6 +42,14 @@ func DetectTools() ([]Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to determine home directory: %w", err)
 	}
+
+	return detectTools(home, exec.LookPath), nil
+}
+
+// detectTools implements DetectTools for the given home directory. lookPath
+// finds an installed command, as exec.LookPath does.
+func detectTools(home string, lookPath func(file string) (string, error)) []Tool {
+	cursorToolName, cursorDir := cursorTool(home, lookPath)
 
 	candidates := []struct {
 		name      string
@@ -58,7 +73,7 @@ func DetectTools() ([]Tool, error) {
 		{"Command Code", filepath.Join(home, ".commandcode"), filepath.Join(home, ".commandcode", "skills")},
 		{"Continue", filepath.Join(home, ".continue"), filepath.Join(home, ".continue", "skills")},
 		{"Crush", filepath.Join(home, ".config", "crush"), filepath.Join(home, ".config", "crush", "skills")},
-		{"Cursor", filepath.Join(home, ".cursor"), filepath.Join(home, ".cursor", "skills")},
+		{cursorToolName, cursorDir, filepath.Join(cursorDir, "skills")},
 		{"Droid", filepath.Join(home, ".factory"), filepath.Join(home, ".factory", "skills")},
 		{"Gemini CLI", filepath.Join(home, ".gemini"), filepath.Join(home, ".gemini", "skills")},
 		{"GitHub Copilot", filepath.Join(home, ".copilot"), filepath.Join(home, ".copilot", "skills")},
@@ -103,7 +118,48 @@ func DetectTools() ([]Tool, error) {
 		})
 	}
 
-	return tools, nil
+	return tools
+}
+
+// cursorTool returns the name and config directory of Cursor, which is now
+// Grok Build. The Grok Build desktop app keeps its files in ~/.cursor and
+// installs a grok-build command; without that command, ~/.cursor is still
+// detected as Cursor, even with the Grok CLI: it reads ~/.cursor/skills by
+// default. The Grok CLI is recognized by ~/.grok/config.toml, since other
+// tools also use ~/.grok. Render skills already in ~/.grok/skills keep Grok
+// Build there either way. An empty parentDir means neither is present.
+func cursorTool(home string, lookPath func(file string) (string, error)) (name, parentDir string) {
+	cursorDir := filepath.Join(home, ".cursor")
+	grokDir := filepath.Join(home, ".grok")
+	_, err := lookPath("grok-build")
+	hasGrokBuildCmd := err == nil
+	hasGrokSkills := hasRenderSkills(filepath.Join(grokDir, "skills"))
+	if !hasGrokBuildCmd && !hasGrokSkills && dirExists(cursorDir) {
+		return cursorName, cursorDir
+	}
+	if !dirExists(cursorDir) && !hasGrokSkills && !fileExists(filepath.Join(grokDir, "config.toml")) {
+		return grokBuildName, ""
+	}
+	return grokBuildName, grokBuildDir(home)
+}
+
+// grokBuildDir returns the directory Grok Build's skills go in under root, a
+// home directory or repository root. Grok Build reads skills from both .cursor
+// and .grok, its CLI's own directory. Where root already has .cursor, it stays
+// in use, unless Render skills are already in .grok/skills, so installed
+// skills are neither left behind nor copied a second time.
+func grokBuildDir(root string) string {
+	cursorDir := filepath.Join(root, ".cursor")
+	grokDir := filepath.Join(root, ".grok")
+	if dirExists(cursorDir) && !hasRenderSkills(filepath.Join(grokDir, "skills")) {
+		return cursorDir
+	}
+	return grokDir
+}
+
+// hasRenderSkills reports whether skillsDir holds any installed Render skills.
+func hasRenderSkills(skillsDir string) bool {
+	return len(DetectInstalledSkills(skillsDir)) > 0
 }
 
 // FilterTools returns only the tools whose names contain the given filter
@@ -112,11 +168,47 @@ func FilterTools(tools []Tool, filter string) []Tool {
 	filter = strings.ToLower(filter)
 	var filtered []Tool
 	for _, t := range tools {
-		if strings.Contains(strings.ToLower(t.Name), filter) {
+		if matchesTool(t, filter) {
 			filtered = append(filtered, t)
 		}
 	}
 	return filtered
+}
+
+// matchesTool reports whether filter (lowercase) is part of the tool's name;
+// Grok Build also matches as Cursor.
+func matchesTool(t Tool, filter string) bool {
+	names := []string{t.Name}
+	if savedToolName(t.Name) == cursorName {
+		names = []string{cursorName, grokBuildName}
+	}
+	for _, name := range names {
+		if strings.Contains(strings.ToLower(name), filter) {
+			return true
+		}
+	}
+	return false
+}
+
+// LookupTool returns the tool with the given name. A tool name saved as Cursor
+// finds Grok Build, and the other way around.
+func LookupTool(tools []Tool, name string) (Tool, bool) {
+	for _, t := range tools {
+		if savedToolName(t.Name) == savedToolName(name) {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+// savedToolName returns the name a tool is saved under: Grok Build is saved
+// as Cursor, so older versions of the CLI still find it, and the saved name
+// doesn't depend on whether the grok-build command is on PATH.
+func savedToolName(name string) string {
+	if name == grokBuildName {
+		return cursorName
+	}
+	return name
 }
 
 // CloneSkillsRepo performs a shallow clone of the render-oss/skills repo into
@@ -442,9 +534,9 @@ func ScanInstalledState(tools []Tool) (installed []InstalledSkill, toolNames []s
 		if len(found) == 0 {
 			continue
 		}
-		if !toolSeen[t.Name] {
-			toolSeen[t.Name] = true
-			toolNames = append(toolNames, t.Name)
+		if name := savedToolName(t.Name); !toolSeen[name] {
+			toolSeen[name] = true
+			toolNames = append(toolNames, name)
 		}
 		for _, s := range found {
 			key := "user:" + s.DirName
@@ -469,9 +561,9 @@ func ScanInstalledState(tools []Tool) (installed []InstalledSkill, toolNames []s
 			if len(found) == 0 {
 				continue
 			}
-			if !toolSeen[t.Name] {
-				toolSeen[t.Name] = true
-				toolNames = append(toolNames, t.Name)
+			if name := savedToolName(t.Name); !toolSeen[name] {
+				toolSeen[name] = true
+				toolNames = append(toolNames, name)
 			}
 			for _, s := range found {
 				key := "project:" + s.DirName
@@ -598,4 +690,9 @@ func copyFile(src, dst string) error {
 func dirExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
