@@ -966,7 +966,7 @@ type SandboxSharedFilesystem struct {
 	// Example: data
 	Name string `json:"name"`
 
-	// ReadOnly Whether the sandbox can only read the filesystem. Writes to a read-only mount fail. Other sandboxes can still mount the same filesystem read-write.
+	// ReadOnly Whether the sandbox can only read the filesystem. Writes to a read-only mount fail. Other sandboxes can still mount the same filesystem read-write. Defaults to false.
 	ReadOnly *bool `json:"readOnly,omitempty"`
 }
 
