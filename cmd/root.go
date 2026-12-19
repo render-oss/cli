@@ -246,6 +246,7 @@ func setupBlueprintCommands(root, earlyAccess *cobra.Command, deps *dependencies
 func setupSharedFilesystemsCommands(parent *cobra.Command, deps *dependencies.Dependencies) {
 	parent.AddCommand(newSharedFilesystemsCmd(
 		newSharedFilesystemsCreateCmd(deps),
+		newSharedFilesystemsDeleteCmd(deps),
 		newSharedFilesystemsListCmd(deps),
 	))
 }

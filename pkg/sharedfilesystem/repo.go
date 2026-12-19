@@ -58,3 +58,13 @@ func (r *Repo) Create(ctx context.Context, body sharedfilesystemsclient.SharedFi
 	}
 	return nil, fmt.Errorf("unexpected response status %d", resp.StatusCode())
 }
+
+// Delete marks a shared filesystem as deleted. Will only succeed if the SFS
+// is not in use.
+func (r *Repo) Delete(ctx context.Context, id string) error {
+	resp, err := r.client.DeleteSharedFilesystemWithResponse(ctx, id)
+	if err != nil {
+		return err
+	}
+	return client.ErrorFromResponse(resp)
+}

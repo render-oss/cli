@@ -105,3 +105,44 @@ func TestRepoCreate(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoDelete(t *testing.T) {
+	const id = "sfs-existing000000000000"
+
+	tests := []struct {
+		name     string
+		deleteID string
+		inUse    bool
+		failWith int
+		wantErr  string
+	}{
+		{name: "deletes the filesystem", deleteID: id},
+		{name: "missing filesystem is an error", deleteID: "sfs-missing0000000000000", wantErr: "404"},
+		{name: "mounted filesystem is an error", deleteID: id, inUse: true, wantErr: "shared_filesystem_in_use"},
+		{name: "server error is an error", deleteID: id, failWith: http.StatusInternalServerError, wantErr: "500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := renderapi.NewServer(t)
+			server.SharedFilesystems.Add(renderapi.NewSharedFilesystem(sharedfilesystemsclient.SharedFilesystem{
+				Id: id, OwnerId: testids.WorkspaceID("active"), Name: "data",
+			}))
+			server.SharedFilesystems.InUse = map[string]bool{id: tt.inUse}
+			if tt.failWith != 0 {
+				server.SharedFilesystems.RespondWith(tt.failWith)
+			}
+			c, err := client.NewClientWithResponses(server.URL())
+			require.NoError(t, err)
+
+			err = sharedfilesystem.NewRepo(c).Delete(context.Background(), tt.deleteID)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Len(t, server.SharedFilesystems.Instances, 1)
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, server.SharedFilesystems.Instances)
+		})
+	}
+}

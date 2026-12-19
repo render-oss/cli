@@ -23,6 +23,7 @@ Examples:
   render shared-filesystems create --name data
   render shared-filesystems list
   render sfs list -o json
+  render shared-filesystems delete data --confirm
 `,
 	}
 	cmd.AddCommand(children...)

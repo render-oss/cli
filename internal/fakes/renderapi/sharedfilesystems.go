@@ -4,15 +4,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/render-oss/cli/pkg/client"
 	sharedfilesystemsclient "github.com/render-oss/cli/pkg/client/sharedfilesystems"
 )
 
+const ErrorCodeSharedFilesystemInUse = "shared_filesystem_in_use"
+
 type SharedFilesystemResource struct {
 	Resource[*sharedfilesystemsclient.SharedFilesystem]
 	errorQueue []int
+	InUse      map[string]bool
 }
 
 func (r *SharedFilesystemResource) RespondWith(status int) {
@@ -46,8 +50,7 @@ func NewSharedFilesystem(fs sharedfilesystemsclient.SharedFilesystem) *sharedfil
 	return &fs
 }
 
-// registerSharedFilesystemRoutes wires GET and POST /shared-filesystem, mirroring the API
-// responses from both
+// registerSharedFilesystemRoutes mirrors the API endpoints for /shared-filesystems
 func registerSharedFilesystemRoutes(mux *http.ServeMux, s *Server, record func(*http.Request)) {
 	mux.HandleFunc("GET /shared-filesystems", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
@@ -107,5 +110,28 @@ func registerSharedFilesystemRoutes(mux *http.ServeMux, s *Server, record func(*
 			Name:    body.Name,
 		}))
 		writeJSON(w, http.StatusCreated, *fs)
+	})
+	mux.HandleFunc("DELETE /shared-filesystems/{sharedFilesystemId}", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if status, hasError := s.SharedFilesystems.nextError(); hasError {
+			w.WriteHeader(status)
+			return
+		}
+		id := r.PathValue("sharedFilesystemId")
+		idx := slices.IndexFunc(s.SharedFilesystems.Instances, func(fs *sharedfilesystemsclient.SharedFilesystem) bool {
+			return fs.Id == id
+		})
+		if idx == -1 {
+			writeAPIError(w, http.StatusNotFound, "shared filesystem not found", "")
+			return
+		}
+		if s.SharedFilesystems.InUse[id] {
+			writeAPIError(w, http.StatusConflict,
+				"shared filesystem is mounted by a sandbox that has not ended; terminate those sandboxes before deleting it",
+				ErrorCodeSharedFilesystemInUse)
+			return
+		}
+		s.SharedFilesystems.Instances = slices.Delete(s.SharedFilesystems.Instances, idx, idx+1)
+		w.WriteHeader(http.StatusNoContent)
 	})
 }
