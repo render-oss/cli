@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.46.1] - 2026-12-22
+
+### Changed
+
+- `render sandbox-groups credentials --help` and `render sandbox-groups credentials create --help` no longer say that creating a credential requires an admin
+
 ## [2.46.0] - 2026-12-21
 
 ### Added
