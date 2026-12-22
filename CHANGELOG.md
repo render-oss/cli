@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.46.0] - 2026-12-21
+
+### Added
+
+- Alpha: `render shared-filesystems delete` (alias `render sfs delete`) to delete a shared filesystem by ID or name. It previews the filesystem by default; pass `--confirm` to delete
+- `render workflows dev` accepts zstd-compressed workflow step payloads
+
+### Changed
+
+- `render sandboxes create --help` now lists the `32c-128g` sandbox plan
+
 ## [2.45.0] - 2026-12-17
 
 ### Added
