@@ -14,7 +14,7 @@ func newSandboxCredentialsCmd(children ...*cobra.Command) *cobra.Command {
 secret into matching outbound requests. Secret values are never returned.
 
 Uses the active workspace's default sandbox group unless --group is provided.
-Creating, deleting, restoring, or changing a secret value or domain requires an
+Deleting, restoring, or changing a secret value or domain requires an
 admin. Developers can change injection, method/path filters, and enabled state.`,
 	}
 	cmd.AddCommand(children...)

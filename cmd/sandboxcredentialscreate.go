@@ -18,7 +18,7 @@ func newSandboxCredentialsCreateCmd(deps *dependencies.Dependencies) *cobra.Comm
 		Short:        "Create a sandbox group credential",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
-		Long: `Create a brokered credential in a sandbox group. Requires an admin.
+		Long: `Create a brokered credential in a sandbox group.
 
 Uses the active workspace's default sandbox group unless --group is provided.
 Pass --domain, --injection-type, and either --value or --value-file.
