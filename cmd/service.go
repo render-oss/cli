@@ -28,7 +28,7 @@ import (
 var servicesCmd = &cobra.Command{
 	Use:     "services",
 	Short:   "List services and datastores for the active workspace",
-	Long:    "Lists all services and datastores for the active workspace. In interactive mode, you can view logs, restart services, trigger deploys, SSH into instances, and connect to Render Postgres databases and Render Key Value instances.",
+	Long:    "Lists all services and datastores for the active workspace. The Status column shows service suspension or database status, not the result of the latest deployment. In interactive mode, you can view logs, restart services, trigger deploys, SSH into instances, and connect to Render Postgres databases and Render Key Value instances.",
 	Aliases: []string{"service"},
 	GroupID: GroupCore.ID,
 	Example: `  # List all services
@@ -274,7 +274,7 @@ func init() {
 		deps := dependencies.GetFromContext(cmd.Context())
 		if nonInteractive, err := command.NonInteractive(cmd, func() ([]resource.Resource, error) {
 			return deps.ResourceLoader().LoadResourceData(cmd.Context(), in)
-		}, text.ResourceTable); err != nil {
+		}, text.ResourceTableWithStatus); err != nil {
 			return err
 		} else if nonInteractive {
 			return nil

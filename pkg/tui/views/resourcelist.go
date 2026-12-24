@@ -57,7 +57,7 @@ func NewResourceView(ctx context.Context,
 	}
 
 	resourceView.table = tui.NewTable(
-		resourcetui.ColumnsForResources(),
+		resourcetui.ColumnsForResourcesWithStatus(),
 		command.LoadCmd(ctx, loadResourceData, input),
 		resourcetui.RowForResource,
 		onSelectWrapper,

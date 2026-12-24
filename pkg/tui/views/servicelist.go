@@ -36,7 +36,7 @@ func NewServiceList(ctx context.Context, in ServiceInput, selectFunc OnSelectFun
 	}
 
 	t := tui.NewTable(
-		resourcetui.ColumnsForResources(),
+		resourcetui.ColumnsForResourcesWithStatus(),
 		command.LoadCmd(ctx, listServices, in),
 		func(s *service.Model) btable.Row {
 			return resourcetui.RowForResource(s)

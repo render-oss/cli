@@ -7,6 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/render-oss/cli/pkg/client"
+	"github.com/render-oss/cli/pkg/postgres"
+	"github.com/render-oss/cli/pkg/resource"
+	"github.com/render-oss/cli/pkg/service"
 	"github.com/render-oss/cli/pkg/text"
 )
 
@@ -66,4 +69,18 @@ func TestWorkspaceTable(t *testing.T) {
 		assert.Contains(t, result, "solo@example.com")
 		assert.Contains(t, result, "usr-solo123")
 	})
+}
+
+func TestResourceTableWithStatus(t *testing.T) {
+	resources := []resource.Resource{
+		&service.Model{Service: &client.Service{Id: "srv-123", Name: "web-app", Type: client.WebService, Suspended: client.ServiceSuspendedSuspended}},
+		&postgres.Model{Postgres: &client.Postgres{Id: "dpg-123", Name: "database", Status: client.DatabaseStatusAvailable}},
+	}
+	result := text.ResourceTableWithStatus(resources)
+	assert.Contains(t, result, "STATUS")
+	assert.Contains(t, result, "suspended")
+	assert.Contains(t, result, "available")
+	assert.Contains(t, result, "srv-123")
+	assert.Contains(t, result, "dpg-123")
+	assert.NotContains(t, text.ResourceTable(resources), "STATUS")
 }
