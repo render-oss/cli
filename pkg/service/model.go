@@ -70,3 +70,11 @@ func (s Model) Type() string {
 		return ""
 	}
 }
+
+// ResourceStatus reports the suspension state returned by the Render API.
+func (m Model) ResourceStatus() string {
+	if m.Service == nil {
+		return ""
+	}
+	return string(m.Service.Suspended)
+}

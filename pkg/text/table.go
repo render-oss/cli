@@ -16,10 +16,27 @@ import (
 )
 
 func ResourceTable(v []resource.Resource) string {
+	return resourceTable(v, false)
+}
+
+// ResourceTableWithStatus includes the reported resource status when available.
+func ResourceTableWithStatus(v []resource.Resource) string {
+	return resourceTable(v, true)
+}
+
+func resourceTable(v []resource.Resource, includeStatus bool) string {
 	t := newTable()
-	t.AppendHeader(table.Row{"Name", "Project", "Environment", "Type", "ID"})
+	header := table.Row{"Name", "Project", "Environment", "Type"}
+	if includeStatus {
+		header = append(header, "Status")
+	}
+	t.AppendHeader(append(header, "ID"))
 	for _, r := range v {
-		t.AppendRow(table.Row{r.Name(), r.ProjectName(), r.EnvironmentName(), r.Type(), r.ID()})
+		row := table.Row{r.Name(), r.ProjectName(), r.EnvironmentName(), r.Type()}
+		if includeStatus {
+			row = append(row, resource.DisplayStatus(r))
+		}
+		t.AppendRow(append(row, r.ID()))
 	}
 	return FormatString(t.Render())
 }

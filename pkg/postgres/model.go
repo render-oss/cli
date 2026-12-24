@@ -37,3 +37,11 @@ func (m Model) ProjectName() string {
 func (m Model) Type() string {
 	return PostgresType
 }
+
+// ResourceStatus reports the database status returned by the Render API.
+func (m Model) ResourceStatus() string {
+	if m.Postgres == nil {
+		return ""
+	}
+	return string(m.Postgres.Status)
+}

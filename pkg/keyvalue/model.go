@@ -37,3 +37,11 @@ func (m Model) ProjectName() string {
 func (m Model) Type() string {
 	return KeyValueType
 }
+
+// ResourceStatus reports the database status returned by the Render API.
+func (m Model) ResourceStatus() string {
+	if m.KeyValue == nil {
+		return ""
+	}
+	return string(m.KeyValue.Status)
+}
