@@ -59,7 +59,7 @@ Use --scope to remove from a specific scope (user or project).`,
 		// purely local — there's no CLI command string to copy.
 		stack := tui.GetStackFromContext(ctx)
 		stack.Push(tui.ModelWithCmd{
-			Model:      views.NewSkillsRemoveView(scope),
+			Model:      views.NewSkillsRemoveView(scope).WithToolFilter(toolFilter),
 			Breadcrumb: "Remove Skills",
 		})
 		return nil
